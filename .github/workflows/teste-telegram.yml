@@ -1,0 +1,28 @@
+name: Teste Telegram
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  teste:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enviar mensagem de teste
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python - <<'PY'
+          import os, urllib.request, urllib.parse, json
+          token=os.environ['TELEGRAM_BOT_TOKEN']
+          chat=os.environ['TELEGRAM_CHAT_ID']
+          if not token or not chat:
+              raise SystemExit('Credenciais ausentes')
+          data=urllib.parse.urlencode({'chat_id':chat,'text':'✅ Radar PC 2027: conexão com Telegram funcionando! Esta é uma mensagem de teste.'}).encode()
+          try:
+              with urllib.request.urlopen('https://api.telegram.org/bot'+token+'/sendMessage',data=data,timeout=20) as r:
+                  if not json.load(r).get('ok'): raise ValueError()
+          except Exception:
+              raise SystemExit('Falha na conexão com Telegram. Confira token e ID.') from None
+          print('Mensagem enviada')
+          PY
