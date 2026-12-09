@@ -6,7 +6,7 @@ from decimal import Decimal
 from urllib.parse import urlsplit
 
 CHANNELS = ['tosemkit','PoisonPromos','kleitechpromos']
-TARGETS = [(r'\b14600\s*[- ]?kf\b',120000,'Intel Core i5-14600KF'),(r'\bwind\s*a60\b',15000,'MACH1 Wind A60 ARGB')]
+TARGETS = [(r'\b14600\s*[- ]?k\b',120000,'Intel Core i5-14600K'),(r'\b14600\s*[- ]?kf\b',120000,'Intel Core i5-14600KF'),(r'\bwind\s*a60\b',15000,'MACH1 Wind A60 ARGB')]
 class Parser(HTMLParser):
     def __init__(self):
         super().__init__(); self.posts=[]; self.post=None; self.depth=0
