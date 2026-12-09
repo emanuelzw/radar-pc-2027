@@ -1,0 +1,27 @@
+name: Teste KaBuM
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/teste-kabum.yml'
+jobs:
+  teste:
+    runs-on: ubuntu-latest
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python - <<'PY'
+          import radar, io, contextlib, tempfile
+          from pathlib import Path
+          out=io.StringIO()
+          send=radar.send
+          radar.send=lambda msg: None
+          with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(out):
+              radar.scan_kabum(set(),Path(d)/'seen.json')
+          result=out.getvalue()
+          print(result)
+          send('🧪 TESTE KABUM 497579\n'+result+'\n'+radar.KABUM_URL)
+          PY
