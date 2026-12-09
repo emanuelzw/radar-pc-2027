@@ -26,7 +26,9 @@ jobs:
                   prices=re.findall(r'R\$\s*(\d+(?:\.\d{3})*(?:,\d{2})?)',body)
                   links=[x for x in post['links'] if x.startswith('https://') and 't.me/' not in x and 'tosemkit.com.br' not in x]
                   if len(set(prices))!=1 or not links or re.search(r'\bOFF\b',body,re.I): continue
-                  radar.send('🧪 TESTE — publicação real do Telegram\nPreço anunciado: R$ '+prices[0]+'\nLink: '+links[0]+'\nFonte: https://t.me/'+post['id']+'\n\n'+body[:700])
+                  title=next((line.strip() for line in body.splitlines() if line.strip().startswith('🔥')), 'Produto anunciado no canal')
+                  price=int(radar.Decimal(prices[0].replace('.','').replace(',','.'))*100)
+                  radar.send(radar.format_alert(title,price,links[0],post['id'],body,test=True))
                   print('Teste enviado')
                   raise SystemExit(0)
           raise SystemExit('Nenhuma publicação adequada encontrada')
