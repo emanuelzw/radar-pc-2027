@@ -47,6 +47,41 @@ def format_alert(name, price, link, post_id, body, test=False):
     return '\n'.join(lines)
 
 
+
+KABUM_URL = 'https://kabum.com.br/produto/497579'
+def scan_kabum(seen,state):
+    try:
+        html=fetch(KABUM_URL)
+        def walk(x):
+            if isinstance(x,dict):
+                yield x
+                for v in x.values(): yield from walk(v)
+            elif isinstance(x,list):
+                for v in x: yield from walk(v)
+        for raw in re.findall(r'<script\b[^>]*type=["\x27]application/ld\+json["\x27][^>]*>(.*?)</script>',html,re.I|re.S):
+            try: data=json.loads(raw)
+            except ValueError: continue
+            for p in walk(data):
+                if p.get('@type')!='Product' or not re.search(r'\b14600\s*[- ]?kf\b',str(p.get('name','')),re.I): continue
+                offers=p.get('offers',[])
+                if isinstance(offers,dict): offers=[offers]
+                for o in offers:
+                    if not isinstance(o,dict) or o.get('@type')!='Offer' or o.get('priceCurrency')!='BRL': continue
+                    try: price=int(Decimal(str(o['price']))*100)
+                    except Exception: continue
+                    stock=str(o.get('availability','')).endswith('/InStock')
+                    print('KaBuM 497579',price/100,'em estoque:',stock)
+                    if not stock or not 0<price<=120000: continue
+                    key=hashlib.sha256(('kabum497579'+str(price)).encode()).hexdigest()
+                    if key in seen: continue
+                    amount=f'{price/100:,.2f}'.translate(str.maketrans(',.','.,'))
+                    send(f'🚨 OFERTA KABUM\n\nIntel Core i5-14600KF\n💰 R$ {amount}\n🛒 {KABUM_URL}\n\nPreço anunciado na página; confirme no checkout.')
+                    seen.add(key); state.write_text(json.dumps(sorted(seen)))
+                    return
+        print('KaBuM: consulta concluída; veja preços identificados acima, se houver.')
+    except Exception as e:
+        print('KaBuM 497579',type(e).__name__)
+
 def main():
     state=Path('seen.json'); seen=set(json.loads(state.read_text())) if state.exists() else set()
     now=datetime.now(timezone.utc)
@@ -76,4 +111,5 @@ def main():
                 if key in seen: continue
                 msg=format_alert(name,price,links[0],post['id'],body)
                 send(msg); seen.add(key); state.write_text(json.dumps(sorted(seen)))
+    scan_kabum(seen,state)
 if __name__=='__main__': main()
