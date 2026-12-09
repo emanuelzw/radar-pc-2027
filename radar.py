@@ -1,0 +1,68 @@
+import os, re, json, hashlib, urllib.request, urllib.parse
+from html.parser import HTMLParser
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+
+CHANNELS = ['tosemkit','PoisonPromos','kleitechpromos']
+TARGETS = [(r'\b14600\s*[- ]?kf\b',120000,'Intel Core i5-14600KF'),(r'\bwind\s*a60\b',15000,'MACH1 Wind A60 ARGB')]
+class Parser(HTMLParser):
+    def __init__(self):
+        super().__init__(); self.posts=[]; self.post=None; self.depth=0
+    def handle_starttag(self, tag, attrs):
+        a=dict(attrs)
+        if tag=='div':
+            if 'tgme_widget_message' in a.get('class','').split() and a.get('data-post'):
+                self.post={'id':a['data-post'],'text':[],'links':[],'date':''}; self.depth=1
+            elif self.post: self.depth+=1
+        if self.post:
+            if tag=='a' and a.get('href'): self.post['links'].append(a['href'])
+            if tag=='time': self.post['date']=a.get('datetime','')
+            if tag=='br': self.post['text'].append('\n')
+    def handle_endtag(self,tag):
+        if tag=='div' and self.post:
+            self.depth-=1
+            if self.depth==0: self.posts.append(self.post); self.post=None
+    def handle_data(self,data):
+        if self.post: self.post['text'].append(data)
+def fetch(url):
+    req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0'})
+    with urllib.request.urlopen(req,timeout=20) as r: return r.read().decode('utf-8','replace')
+def send(msg):
+    data=urllib.parse.urlencode({'chat_id':os.environ['TELEGRAM_CHAT_ID'],'text':msg,'disable_web_page_preview':'true'}).encode()
+    try:
+        with urllib.request.urlopen('https://api.telegram.org/bot'+os.environ['TELEGRAM_BOT_TOKEN']+'/sendMessage',data=data,timeout=20) as r:
+            if not json.load(r).get('ok'): raise RuntimeError()
+    except Exception:
+        raise RuntimeError('Falha no envio Telegram') from None
+def main():
+    state=Path('seen.json'); seen=set(json.loads(state.read_text())) if state.exists() else set()
+    now=datetime.now(timezone.utc)
+    for channel in CHANNELS:
+        try:
+            p=Parser(); p.feed(fetch('https://t.me/s/'+channel))
+            print(channel, len(p.posts), 'publicações')
+        except Exception as e:
+            print(channel, type(e).__name__); continue
+        for post in p.posts:
+            try: date=datetime.fromisoformat(post['date'])
+            except ValueError: continue
+            if now-date>timedelta(hours=24): continue
+            body=''.join(post['text'])
+            if re.search(r'\b(usado|seminovo|recondicionado|open box|kit)\b',body,re.I): continue
+            for pattern,limit,name in TARGETS:
+                if not re.search(pattern,body,re.I): continue
+                if name.startswith('MACH1') and not (re.search(r'mach\s*1',body,re.I) and re.search(r'argb',body,re.I)): continue
+                prices=re.findall(r'R\$\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?',body)
+                values={int(a.replace('.',''))*100+int(b or '0') for a,b in prices}
+                if len(values)!=1: continue
+                price=values.pop()
+                if not 0<price<=limit: continue
+                links=[x for x in post['links'] if x.startswith('https://') and 't.me/' not in x]
+                if not links: continue
+                key=hashlib.sha256((name+str(price)+links[0]).encode()).hexdigest()
+                if key in seen: continue
+                print('Candidato não validado:',name,price,post['id'])
+                if os.environ.get('ALLOW_UNVERIFIED')!='true': continue
+                msg=f'Oferta anunciada (NÃO VALIDADA)\n{name}\nPreço anunciado: R$ {price/100:.2f}\nFrete Manaus: não verificado\nData: {date.isoformat()}\nFonte: https://t.me/{post["id"]}\nLink anunciado: {links[0]}\n\n{body[:900]}'
+                send(msg); seen.add(key); state.write_text(json.dumps(sorted(seen)))
+if __name__=='__main__': main()
