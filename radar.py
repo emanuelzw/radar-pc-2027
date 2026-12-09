@@ -45,6 +45,55 @@ def format_alert(name, price, link, post_id, body, test=False):
         if value: lines.append('🎟 Cupom anunciado: '+value)
     lines.extend(['','🛒 '+link,'📢 https://t.me/'+post_id,'','Preço e estoque não verificados na loja.'])
     return '\n'.join(lines)
+
+STORES = {
+    'KaBuM': 'https://www.kabum.com.br/busca/',
+    'Pichau': 'https://www.pichau.com.br/search?q=',
+    'Terabyte': 'https://www.terabyteshop.com.br/busca?str='
+}
+def scan_stores(seen, state):
+    # Only accept structured product offers, never arbitrary page prices.
+    def walk(obj):
+        if isinstance(obj, dict):
+            yield obj
+            for v in obj.values(): yield from walk(v)
+        elif isinstance(obj, list):
+            for v in obj: yield from walk(v)
+    for store, base in STORES.items():
+        for pattern, limit, name in TARGETS:
+            try:
+                query = name.replace('Intel Core ', '')
+                html = fetch(base + urllib.parse.quote(query))
+                count = 0
+                for raw in re.findall(r'<script\b[^>]*type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', html, re.I|re.S):
+                    try: data = json.loads(raw)
+                    except ValueError: continue
+                    for item in walk(data):
+                        if item.get('@type') != 'Product': continue
+                        title = str(item.get('name',''))
+                        if not re.search(pattern,title,re.I): continue
+                        if re.search(r'\b(usado|seminovo|recondicionado|open box|kit)\b',title,re.I): continue
+                        if name.startswith('MACH1') and not (re.search(r'mach\s*1',title,re.I) and re.search('argb',title,re.I)): continue
+                        offers = item.get('offers',[])
+                        if isinstance(offers,dict): offers=[offers]
+                        for offer in offers:
+                            if not isinstance(offer,dict) or offer.get('@type') != 'Offer': continue
+                            if offer.get('priceCurrency') != 'BRL' or not str(offer.get('availability','')).endswith('/InStock'): continue
+                            try: price=int(Decimal(str(offer['price']))*100)
+                            except Exception: continue
+                            link=urllib.parse.urljoin(base,offer.get('url') or item.get('url') or '')
+                            if not (offer.get('url') or item.get('url')) or urlsplit(link).hostname != urlsplit(base).hostname: continue
+                            count+=1
+                            if not 0<price<=limit: continue
+                            key=hashlib.sha256((name+str(price)+link).encode()).hexdigest()
+                            if key in seen: continue
+                            amount=f'{price/100:,.2f}'.translate(str.maketrans(',.','.,'))
+                            send(f'🚨 OFERTA NA LOJA\n\n{name}\n💰 R$ {amount}\n🏪 {store}\n🛒 {link}\n\nPreço e estoque informados pela página; confirme no checkout.')
+                            seen.add(key); state.write_text(json.dumps(sorted(seen)))
+                print(store,name,count,'ofertas estruturadas elegíveis para análise')
+            except Exception as e:
+                print(store,name,type(e).__name__)
+
 def main():
     state=Path('seen.json'); seen=set(json.loads(state.read_text())) if state.exists() else set()
     now=datetime.now(timezone.utc)
@@ -74,4 +123,5 @@ def main():
                 if key in seen: continue
                 msg=format_alert(name,price,links[0],post['id'],body)
                 send(msg); seen.add(key); state.write_text(json.dumps(sorted(seen)))
+    scan_stores(seen, state)
 if __name__=='__main__': main()
