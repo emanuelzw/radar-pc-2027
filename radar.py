@@ -36,6 +36,15 @@ def send(msg):
             if not json.load(r).get('ok'): raise RuntimeError()
     except Exception:
         raise RuntimeError('Falha no envio Telegram') from None
+def format_alert(name, price, link, post_id, body, test=False):
+    amount=f'{price/100:,.2f}'.translate(str.maketrans(',.','.,'))
+    lines=[('🧪 TESTE DE OFERTA' if test else '🚨 OFERTA ENCONTRADA'), '', name, f'💰 R$ {amount}']
+    coupon=re.search(r'(?im)cupom\s*[:：]\s*([^\n]+)',body)
+    if coupon:
+        value=' '.join(coupon.group(1).split())[:100]
+        if value: lines.append('🎟 Cupom anunciado: '+value)
+    lines.extend(['','🛒 '+link,'📢 https://t.me/'+post_id,'','Preço e estoque não verificados na loja.'])
+    return '\n'.join(lines)
 def main():
     state=Path('seen.json'); seen=set(json.loads(state.read_text())) if state.exists() else set()
     now=datetime.now(timezone.utc)
@@ -63,6 +72,6 @@ def main():
                 if not links: continue
                 key=hashlib.sha256((name+str(price)+links[0]).encode()).hexdigest()
                 if key in seen: continue
-                msg=f'Oferta encontrada no Telegram\n{name}\nPreço anunciado: R$ {price/100:.2f}\nPreço e estoque na loja não verificados.\nLink: {links[0]}\nFonte: https://t.me/{post["id"]}\n\n{body[:700]}'
+                msg=format_alert(name,price,links[0],post['id'],body)
                 send(msg); seen.add(key); state.write_text(json.dumps(sorted(seen)))
 if __name__=='__main__': main()
