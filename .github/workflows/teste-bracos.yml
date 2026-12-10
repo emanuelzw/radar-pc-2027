@@ -17,13 +17,15 @@ jobs:
           import radar,re,urllib.parse
           from datetime import datetime,timezone,timedelta
           assert radar.is_arm('Braço articulado para monitor F80N R$ 79,90')
+          assert radar.is_arm('Suporte para monitores com pistão a gás')
+          assert radar.is_arm('Suporte articulado para monitor')
           assert not radar.is_arm('Suporte articulado para TV')
           assert 'OFERTA ESPECIAL' in radar.format_alert('Braço articulado para monitor',7990,'https://example.com','teste/1','',True)
           rows={}; status=[]
           for ch in radar.CHANNELS:
               count=0
               try:
-                  for query in ['articulado','F80N','F80','G40','F100A']:
+                  for query in ['suporte articulado','braço articulado','suporte monitor','suporte monitores','articulado','F80N','F80','G40','F100A']:
                       url='https://t.me/s/'+ch+'?'+urllib.parse.urlencode({'q':query})
                       for page in range(3):
                           p=radar.Parser(); p.feed(radar.fetch(url))
