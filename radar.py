@@ -109,6 +109,54 @@ def send(msg):
         raise RuntimeError('Falha no envio Telegram') from None
 
 
+COUPON_PREFIX = re.compile(
+    r'(?im)\b(?:c[oó]digo\s+(?:d[eo]\s+)?cupom|cupom)(?:[ \t]*\*{1,2})?[ \t]*(?:[:：=][ \t]*(?:\*{1,2}[ \t]*)?(?:\n[ \t]*)?|[ \t]+)'
+)
+COUPON_CODE = re.compile(
+    r'[\x60\x22\x27*“‘]*([A-Za-z0-9][A-Za-z0-9_-]{2,29})(?![\w/-]|\.[A-Za-z0-9])'
+)
+COUPON_WORDS = {
+    'ativo', 'ativa', 'ativado', 'ative', 'aplique', 'automatico', 'consulte',
+    'desconto', 'disponivel', 'especial', 'exclusivo', 'indisponivel',
+    'limitado', 'loja', 'nenhum', 'oferta', 'para', 'resgate', 'sem',
+    'verifique', 'validade', 'vencido', 'expirado', 'esgotado', 'http', 'https', 'pix',
+}
+
+
+def coupon_codes(body):
+    """Read coupon codes advertised in text, without interpreting instructions as codes."""
+    codes, seen = [], set()
+    for prefix in COUPON_PREFIX.finditer(body):
+        lead = body[body.rfind('\n', 0, prefix.start()) + 1:prefix.start()]
+        if re.search(r'\b(?:sem|n[aã]o\s+(?:tem|use))\s+(?:o\s+)?$', lead, re.I):
+            continue
+        candidate = COUPON_CODE.match(body, prefix.end())
+        if not candidate:
+            continue
+        code = candidate.group(1)
+        if code.casefold() in COUPON_WORDS or not any(char.isalpha() for char in code):
+            continue
+        tail = body[candidate.end():].partition('\n')[0]
+        if not (code.isupper() or any(char.isdigit() for char in code)
+                or re.fullmatch(r'[ \t\x60\x22\x27*”’.,;!?)]*', tail)):
+            continue
+        if code.casefold() not in seen:
+            codes.append(code)
+            seen.add(code.casefold())
+        if len(codes) == 5:
+            break
+    return codes
+
+
+def coupon_line(body):
+    codes = coupon_codes(body)
+    if codes:
+        return '🎟 Cupom anunciado: ' + ', '.join(codes)
+    if re.search(r'\b(?:ative|resgate|clique para ativar)\s+(?:o\s+)?cupom\b', body, re.I):
+        return '🎟 Cupom sem código no post; veja como ativar no anúncio original.'
+    return None
+
+
 def format_alert(name, price, link, post_id, body, test=False):
     amount = f'{price // 100:,}'.replace(',', '.') + f',{price % 100:02d}'
     brace = name.startswith('Braço')
@@ -118,9 +166,9 @@ def format_alert(name, price, link, post_id, body, test=False):
     lines = [prefix, '', name, f'💰 R$ {amount}']
     if brace:
         lines.append('Anúncio: ' + ' '.join(body.split())[:220])
-    coupon = re.search(r'(?im)cupom\s*[:：]\s*([^\n]+)', body)
+    coupon = coupon_line(body)
     if coupon:
-        lines.append('🎟 Cupom anunciado: ' + ' '.join(coupon.group(1).split())[:100])
+        lines.append(coupon)
     lines.extend(['', '🛒 ' + link, '📢 https://t.me/' + post_id, '',
                   'Preço e estoque não verificados na loja.'])
     return '\n'.join(lines)

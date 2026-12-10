@@ -3,7 +3,9 @@
 O radar consulta cinco canais públicos do Telegram, sem consultar lojas.
 Alerta para o MACH1 Wind A60 ARGB até R$ 150 e braços articulados para monitor
 até R$ 100, com destaque abaixo de R$ 80. Os preços e o estoque são anunciados
-nos posts e não confirmados na loja.
+nos posts e não confirmados na loja. Quando anunciado, o alerta inclui o
+cupom (por exemplo, 'Cupom: PIX10' ou 'use o cupom PIX10'). Se o post
+apenas mandar ativar o cupom, o alerta aponta para o anúncio original.
 
 ## Operação
 

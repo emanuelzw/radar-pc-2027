@@ -44,7 +44,10 @@ jobs:
               except Exception as e: status.append(ch+': '+type(e).__name__)
           lines=['🧪 TESTE REAL — BRAÇOS ARTICULADOS','Filtro e destaque abaixo de R$80: OK','Histórico público consultado (até 15 dias; amostra limitada):',*status,'']
           for pid,(price,date,body) in sorted(rows.items(),key=lambda x:x[1][0])[:8]:
-              lines.extend([f'R$ {price/100:.2f} — {date:%d/%m/%Y}', ' '.join(body.split())[:180], 'https://t.me/'+pid,''])
+              lines.extend([f'R$ {price/100:.2f} — {date:%d/%m/%Y}', ' '.join(body.split())[:180]])
+              coupon=radar.coupon_line(body)
+              if coupon: lines.append(coupon)
+              lines.extend(['https://t.me/'+pid,''])
           if not rows: lines.append('Nenhum anúncio com preço inequívoco encontrado.')
           lines.append('Preços históricos anunciados, não confirmados na loja.')
           msg='\n'.join(lines)
