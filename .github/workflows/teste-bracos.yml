@@ -34,7 +34,7 @@ jobs:
                               if not radar.is_arm(body) or re.search(r'\b(usado|seminovo|recondicionado|open box)\b',body,re.I): continue
                               try: date=datetime.fromisoformat(post['date'])
                               except ValueError: continue
-                              if datetime.now(timezone.utc)-date>timedelta(days=90): continue
+                              if datetime.now(timezone.utc)-date>timedelta(days=15): continue
                               vals={int(a.replace('.',''))*100+int(b or '0') for a,b in re.findall(r'R\$\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?',body)}
                               if len(vals)!=1: continue
                               price=vals.pop()
@@ -43,7 +43,7 @@ jobs:
                           url='https://t.me/s/'+ch+'?'+urllib.parse.urlencode({'q':query,'before':min(ids)})
                   status.append(ch+': '+str(count)+' ocorrências')
               except Exception as e: status.append(ch+': '+type(e).__name__)
-          lines=['🧪 TESTE REAL — BRAÇOS ARTICULADOS','Filtro e destaque abaixo de R$80: OK','Histórico público consultado (até 90 dias; amostra limitada):',*status,'']
+          lines=['🧪 TESTE REAL — BRAÇOS ARTICULADOS','Filtro e destaque abaixo de R$80: OK','Histórico público consultado (até 15 dias; amostra limitada):',*status,'']
           for pid,(price,date,body) in sorted(rows.items(),key=lambda x:x[1][0])[:8]:
               lines.extend([f'R$ {price/100:.2f} — {date:%d/%m/%Y}', ' '.join(body.split())[:180], 'https://t.me/'+pid,''])
           if not rows: lines.append('Nenhum anúncio com preço inequívoco encontrado.')
