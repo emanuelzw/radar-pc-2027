@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 
-CHANNELS = ['tosemkit', 'PoisonPromos', 'kleitechpromos', 'TalkPC', 'Fraguas84Oficial']
+CHANNELS = ['tosemkit', 'PoisonPromos', 'kleitechpromos', 'TalkPC', 'Fraguas84Oficial', 'morcegao_promos']
 ARM_PATTERN = r'\b(?:bra[çc]os?|suportes?|f80n?|f100a|g40)\b'
 TARGETS = [
     (r'\bwind\s*a60\b', 15000, 'MACH1 Wind A60 ARGB'),
