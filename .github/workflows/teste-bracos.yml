@@ -52,3 +52,5 @@ jobs:
           print(msg)
           radar.send(msg)
           PY
+
+# Reexecuta após correção do filtro singular
