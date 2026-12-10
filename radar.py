@@ -49,9 +49,9 @@ def format_alert(name, price, link, post_id, body, test=False):
 
 
 KABUM_URL = 'https://kabum.com.br/produto/497579'
-def scan_kabum(seen,state):
+def scan_kabum(seen,state,url=KABUM_URL,pattern=r'\b14600\s*[- ]?kf\b',limit=120000,name='Intel Core i5-14600KF'):
     try:
-        html=fetch(KABUM_URL)
+        html=fetch(url)
         def walk(x):
             if isinstance(x,dict):
                 yield x
@@ -62,25 +62,26 @@ def scan_kabum(seen,state):
             try: data=json.loads(raw)
             except ValueError: continue
             for p in walk(data):
-                if p.get('@type')!='Product' or not re.search(r'\b14600\s*[- ]?kf\b',str(p.get('name','')),re.I): continue
+                if p.get('@type')!='Product' or not re.search(pattern,str(p.get('name','')),re.I): continue
                 offers=p.get('offers',[])
                 if isinstance(offers,dict): offers=[offers]
                 for o in offers:
                     if not isinstance(o,dict) or o.get('@type')!='Offer' or o.get('priceCurrency')!='BRL': continue
+                    if not re.search(r'\bpix\b',str(o.get('name',''))+' '+str(o.get('description','')),re.I): continue
                     try: price=int(Decimal(str(o['price']))*100)
                     except Exception: continue
                     stock=str(o.get('availability','')).endswith('/InStock')
-                    print('KaBuM 497579',price/100,'em estoque:',stock)
-                    if not stock or not 0<price<=120000: continue
-                    key=hashlib.sha256(('kabum497579'+str(price)).encode()).hexdigest()
+                    print(url,price/100,'em estoque:',stock)
+                    if not stock or not 0<price<=limit: continue
+                    key=hashlib.sha256((url+str(price)).encode()).hexdigest()
                     if key in seen: continue
                     amount=f'{price/100:,.2f}'.translate(str.maketrans(',.','.,'))
-                    send(f'🚨 OFERTA KABUM\n\nIntel Core i5-14600KF\n💰 R$ {amount}\n🛒 {KABUM_URL}\n\nPreço anunciado na página; confirme no checkout.')
+                    send(f'🚨 OFERTA KABUM\n\n{name}\n💰 R$ {amount} no Pix\n🛒 {url}\n\nPreço anunciado na página; confirme no checkout.')
                     seen.add(key); state.write_text(json.dumps(sorted(seen)))
                     return
         print('KaBuM: consulta concluída; veja preços identificados acima, se houver.')
     except Exception as e:
-        print('KaBuM 497579',type(e).__name__)
+        print(url,type(e).__name__)
 
 def main():
     state=Path('seen.json'); seen=set(json.loads(state.read_text())) if state.exists() else set()
@@ -112,4 +113,5 @@ def main():
                 msg=format_alert(name,price,links[0],post['id'],body)
                 send(msg); seen.add(key); state.write_text(json.dumps(sorted(seen)))
     scan_kabum(seen,state)
+    scan_kabum(seen,state,'https://kabum.com.br/produto/912559',r'\bwind\s*a60\b',15000,'MACH1 Wind A60 ARGB')
 if __name__=='__main__': main()
