@@ -1,31 +1,84 @@
 name: Radar PC
 on:
   workflow_dispatch:
+    inputs:
+      send_live:
+        description: Enviar alertas reais (somente main)
+        type: boolean
+        default: false
   schedule:
     - cron: '2-59/5 * * * *'
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: radar-pc
   cancel-in-progress: false
 jobs:
   radar:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        id: checkout
+        with:
+          ref: ${{ github.ref_name }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python radar.py
+      - name: Registrar cadência e última execução bem-sucedida
+        if: github.ref_name == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/radar.yml/runs"
+          {
+            echo '### Cadência recente do GitHub Actions'
+            if ! gh api -X GET "$endpoint" -f branch=main -f event=schedule -F per_page=6 \
+                --jq '.workflow_runs[] | [.created_at, .run_started_at, (.conclusion // .status)] | @tsv'; then
+              echo 'Não foi possível consultar a cadência.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if last=$(gh api -X GET "$endpoint" -f branch=main -f status=success -F per_page=20 \
+              --jq '[.workflow_runs[] | select(.event == "schedule") | .run_started_at] | first // empty'); then
+            echo "RADAR_SCAN_SINCE=$last" >> "$GITHUB_ENV"
+          fi
+      - name: Testar sem rede e sem Telegram
+        if: github.event_name == 'workflow_dispatch' && (github.ref_name != 'main' || !inputs.send_live)
+        run: python -m unittest discover -s tests -v
+      - name: Consultar canais e enviar alertas
+        id: radar
+        if: github.ref_name == 'main' && (github.event_name == 'schedule' || inputs.send_live)
+        run: python radar.py
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      - name: Persist notification history
+      - name: Salvar alertas já entregues, mesmo se a rodada falhar
+        id: persist
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.radar.outcome != 'skipped' }}
         run: |
-          if [ -f seen.json ]; then
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git add seen.json
-            git diff --cached --quiet || (git commit -m 'Atualiza histórico de alertas' && git push)
-          fi
+          set -euo pipefail
+          git add seen.json
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Atualiza histórico de alertas'
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then exit 0; fi
+            if [ "$attempt" -eq 3 ]; then break; fi
+            if ! git pull --rebase origin main; then
+              git rebase --abort || true
+              exit 1
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep "$attempt"; fi
+          done
+          echo '::error::Histórico não salvo. Preserve o artefato antes de reexecutar.'
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.persist.outcome == 'failure' }}
+        with:
+          name: historico-radar-para-recuperacao
+          path: seen.json
+          if-no-files-found: error
+          retention-days: 7
