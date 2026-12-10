@@ -3,7 +3,7 @@ from html.parser import HTMLParser
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
-CHANNELS = ['tosemkit','PoisonPromos','kleitechpromos','TalkPC']
+CHANNELS = ['tosemkit','PoisonPromos','kleitechpromos','TalkPC','Fraguas84Oficial']
 TARGETS = [(r'\bwind\s*a60\b',15000,'MACH1 Wind A60 ARGB')]
 class Parser(HTMLParser):
     def __init__(self):
