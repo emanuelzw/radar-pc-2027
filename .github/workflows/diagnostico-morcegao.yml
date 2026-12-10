@@ -1,0 +1,41 @@
+name: Diagnóstico de leitura do Morcegão
+on:
+  push:
+    branches: [diagnostico/morcegao-sem-alerta]
+    paths: [.github/workflows/diagnostico-morcegao.yml]
+permissions:
+  contents: read
+jobs:
+  leitura:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ler canal sem bot ou credenciais do Telegram
+        run: |
+          python3 - <<'PY'
+          from datetime import datetime, timedelta, timezone
+          from urllib.error import HTTPError
+          import radar
+
+          canal = 'morcegao_promos'
+          def fetch(url):
+              try:
+                  return radar.fetch(url)
+              except HTTPError as exc:
+                  print(f'Resposta HTTP do Telegram: {exc.code}', flush=True)
+                  raise
+
+          posts, warning = radar.collect_posts(
+              canal, datetime.now(timezone.utc) - timedelta(hours=24), fetcher=fetch
+          )
+          text_count = sum(bool(''.join(post['text']).strip()) for _, post in posts.values())
+          matches = [result for _, post in posts.values() if (result := radar.offer(post))]
+          coupons = sum(bool(radar.coupon_line(match[-1])) for match in matches)
+          print(f'@{canal}: {len(posts)} posts nas últimas 24 h; {text_count} com texto; '
+                f'{len(matches)} ofertas nos filtros; {coupons} com cupom anunciado.')
+          if warning:
+              raise SystemExit(warning)
+          PY
