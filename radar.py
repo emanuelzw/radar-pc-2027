@@ -5,10 +5,10 @@ from pathlib import Path
 
 CHANNELS = ['tosemkit','PoisonPromos','kleitechpromos','TalkPC','Fraguas84Oficial']
 TARGETS = [(r'\bwind\s*a60\b',15000,'MACH1 Wind A60 ARGB')]
-ARM_PATTERN = r'\b(?:bra[çc]o|suporte)\s+(?:\w+\s+){0,3}articulad[oa]\b|\b(?:f80n?|f100a|g40)\b'
+ARM_PATTERN = r'\b(?:bra[çc]os?|suportes?)\b|\b(?:f80n?|f100a|g40)\b'
 TARGETS.append((ARM_PATTERN,10000,'Braço articulado para monitor'))
 def is_arm(body):
-    return bool(re.search(ARM_PATTERN,body,re.I) and re.search(r'\bmonitor(?:es)?\b',body,re.I) and not re.search(r'\b(?:tv|celular|tablet|microfone|televis[aã]o)\b',body,re.I))
+    return bool(re.search(ARM_PATTERN,body,re.I) and re.search(r'\bmonitor(?:es)?\b',body,re.I) and re.search(r'\b(?:articulad[oa]s?|articula[çc][aã]o|pist[aã]o|g[aá]s|f80n?|f100a|g40)\b',body,re.I) and not re.search(r'\b(?:tv|celular|tablet|microfone|televis[aã]o)\b',body,re.I))
 class Parser(HTMLParser):
     def __init__(self):
         super().__init__(); self.posts=[]; self.post=None; self.depth=0
