@@ -14,7 +14,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           python - <<'PY'
-          import radar, re
+          import radar
           for channel in radar.CHANNELS:
               try:
                   p=radar.Parser()
@@ -23,12 +23,10 @@ jobs:
                   continue
               for post in reversed(p.posts):
                   body=''.join(post['text'])
-                  prices=re.findall(r'R\$\s*(\d+(?:\.\d{3})*(?:,\d{2})?)',body)
-                  links=[x for x in post['links'] if x.startswith('https://') and 't.me/' not in x and 'tosemkit.com.br' not in x]
-                  if len(set(prices))!=1 or not links or re.search(r'\bOFF\b',body,re.I): continue
-                  title=next((line.strip() for line in body.splitlines() if line.strip().startswith('🔥')), 'Produto anunciado no canal')
-                  price=int(radar.Decimal(prices[0].replace('.','').replace(',','.'))*100)
-                  radar.send(radar.format_alert(title,price,links[0],post['id'],body,test=True))
+                  item=radar.offer(post)
+                  if item is None: continue
+                  title,price,link,post_id,body=item
+                  radar.send(radar.format_alert(title,price,link,post_id,body,test=True))
                   print('Teste enviado')
                   raise SystemExit(0)
           raise SystemExit('Nenhuma publicação adequada encontrada')
