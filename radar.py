@@ -6,7 +6,7 @@ from decimal import Decimal
 from urllib.parse import urlsplit
 
 CHANNELS = ['tosemkit','PoisonPromos','kleitechpromos','TalkPC']
-TARGETS = [(r'\b14600\s*[- ]?k\b',120000,'Intel Core i5-14600K'),(r'\b14600\s*[- ]?kf\b',120000,'Intel Core i5-14600KF'),(r'\bwind\s*a60\b',15000,'MACH1 Wind A60 ARGB')]
+TARGETS = [(r'\bwind\s*a60\b',15000,'MACH1 Wind A60 ARGB')]
 class Parser(HTMLParser):
     def __init__(self):
         super().__init__(); self.posts=[]; self.post=None; self.depth=0
@@ -48,8 +48,8 @@ def format_alert(name, price, link, post_id, body, test=False):
 
 
 
-KABUM_URL = 'https://kabum.com.br/produto/497579'
-def scan_kabum(seen,state,url=KABUM_URL,pattern=r'\b14600\s*[- ]?kf\b',limit=120000,name='Intel Core i5-14600KF'):
+KABUM_URL = 'https://kabum.com.br/produto/912559'
+def scan_kabum(seen,state,url=KABUM_URL,pattern=r'\bwind\s*a60\b',limit=15000,name='MACH1 Wind A60 ARGB'):
     try:
         html=fetch(url)
         def walk(x):
@@ -113,5 +113,4 @@ def main():
                 msg=format_alert(name,price,links[0],post['id'],body)
                 send(msg); seen.add(key); state.write_text(json.dumps(sorted(seen)))
     scan_kabum(seen,state)
-    scan_kabum(seen,state,'https://kabum.com.br/produto/912559',r'\bwind\s*a60\b',15000,'MACH1 Wind A60 ARGB')
 if __name__=='__main__': main()
