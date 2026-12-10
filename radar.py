@@ -5,6 +5,10 @@ from pathlib import Path
 
 CHANNELS = ['tosemkit','PoisonPromos','kleitechpromos','TalkPC','Fraguas84Oficial']
 TARGETS = [(r'\bwind\s*a60\b',15000,'MACH1 Wind A60 ARGB')]
+ARM_PATTERN = r'\b(?:bra[çc]o|suporte)\s+(?:\w+\s+){0,3}articulad[oa]\b|\b(?:f80n?|f100a|g40)\b'
+TARGETS.append((ARM_PATTERN,10000,'Braço articulado para monitor'))
+def is_arm(body):
+    return bool(re.search(ARM_PATTERN,body,re.I) and re.search(r'\bmonitores?\b',body,re.I) and not re.search(r'\b(?:tv|celular|tablet|microfone|televis[aã]o)\b',body,re.I))
 class Parser(HTMLParser):
     def __init__(self):
         super().__init__(); self.posts=[]; self.post=None; self.depth=0
@@ -37,6 +41,9 @@ def send(msg):
 def format_alert(name, price, link, post_id, body, test=False):
     amount=f'{price/100:,.2f}'.translate(str.maketrans(',.','.,'))
     lines=[('🧪 TESTE DE OFERTA' if test else '🚨 OFERTA ENCONTRADA'), '', name, f'💰 R$ {amount}']
+    if name.startswith('Braço') and price<8000: lines[0]='🔥 OFERTA ESPECIAL — ABAIXO DE R$ 80'
+    if name.startswith('Braço'):
+        lines.append('Anúncio: '+ ' '.join(body.split())[:220])
     coupon=re.search(r'(?im)cupom\s*[:：]\s*([^\n]+)',body)
     if coupon:
         value=' '.join(coupon.group(1).split())[:100]
@@ -63,6 +70,7 @@ def main():
             if re.search(r'\b(usado|seminovo|recondicionado|open box|kit)\b',body,re.I): continue
             for pattern,limit,name in TARGETS:
                 if not re.search(pattern,body,re.I): continue
+                if name.startswith('Braço') and not is_arm(body): continue
                 if name.startswith('MACH1') and not (re.search(r'mach\s*1',body,re.I) and re.search(r'argb',body,re.I)): continue
                 prices=re.findall(r'R\$\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?',body)
                 values={int(a.replace('.',''))*100+int(b or '0') for a,b in prices}
