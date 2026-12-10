@@ -66,7 +66,7 @@ class RadarTests(unittest.TestCase):
         calls = []
         def fetch(url):
             calls.append(url)
-            return post_html(9, 10) if len(calls) == 1 else post_html(8, 80) + post_html(7, 150)
+            return post_html(9, 10, 'Publicação realista') if len(calls) == 1 else post_html(8, 80) + post_html(7, 150)
         rows, problem = radar.collect_posts(CHANNEL, NOW - timedelta(hours=2), fetcher=fetch)
         self.assertIn('?before=9', calls[1])
         self.assertEqual(set(rows), {'TalkPC/9', 'TalkPC/8'})
@@ -79,6 +79,14 @@ class RadarTests(unittest.TestCase):
                                            fetcher=lambda _: post_html(9, 10), max_pages=1)
         self.assertIn('limite', warning)
         self.assertIn('TalkPC/9', rows)
+
+    def test_changed_body_markup_does_not_look_healthy(self):
+        rows, warning = radar.collect_posts(
+            CHANNEL, NOW - timedelta(hours=1),
+            fetcher=lambda _: post_html(9, 10) + post_html(8, 90),
+        )
+        self.assertIn('TalkPC/9', rows)
+        self.assertIn('sem texto legível', warning)
 
     def test_other_channel_continues_after_failure(self):
         with tempfile.TemporaryDirectory() as root:

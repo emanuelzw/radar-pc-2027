@@ -239,6 +239,8 @@ def collect_posts(channel, cutoff, *, fetcher=fetch, max_pages=6):
         before = min(ids)
     else:
         warning = f'limite de {max_pages} páginas antes de cobrir o período'
+    if not warning and posts and not any("".join(post["text"]).strip() for _, post in posts.values()):
+        warning = "publicações recentes sem texto legível"
     return posts, warning
 
 
