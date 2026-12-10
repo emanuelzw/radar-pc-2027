@@ -51,7 +51,11 @@ def format_alert(name, price, link, post_id, body, test=False):
     lines.extend(['','🛒 '+link,'📢 https://t.me/'+post_id,'','Preço e estoque não verificados na loja.'])
     return '\n'.join(lines)
 
-
+def extract_price(body):
+    prices=re.findall(r'R\$\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?',body)
+    values={int(a.replace('.',''))*100+int(b or '0') for a,b in prices}
+    if len(values)!=1: return None
+    return values.pop()
 
 def main():
     state=Path('seen.json'); seen=set(json.loads(state.read_text())) if state.exists() else set()
@@ -68,14 +72,13 @@ def main():
             if now-date>timedelta(hours=24): continue
             body=''.join(post['text'])
             if re.search(r'\b(usado|seminovo|recondicionado|open box|kit)\b',body,re.I): continue
+            price=extract_price(body)
+            if price is None: continue
             for pattern,limit,name in TARGETS:
-                if not re.search(pattern,body,re.I): continue
-                if name.startswith('Braço') and not is_arm(body): continue
+                if name.startswith('Braço'):
+                    if not is_arm(body): continue
+                elif not re.search(pattern,body,re.I): continue
                 if name.startswith('MACH1') and not (re.search(r'mach\s*1',body,re.I) and re.search(r'argb',body,re.I)): continue
-                prices=re.findall(r'R\$\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?',body)
-                values={int(a.replace('.',''))*100+int(b or '0') for a,b in prices}
-                if len(values)!=1: continue
-                price=values.pop()
                 if not 0<price<=limit: continue
                 links=[x for x in post['links'] if x.startswith('https://') and 't.me/' not in x]
                 if not links: continue
