@@ -11,6 +11,7 @@ import radar
 
 DAYS = 30
 QUERIES = ('MACH1', 'Mach 1', *(f'MACH1 {family}' for family, _ in radar.MACH1_FAMILIES),
+           'Wind A60', 'Frosty', 'B60V2', 'B60 V2', 'Iced P50i', 'Vortex Pro', 'Astro P60T',
            'braço articulado', 'suporte articulado', 'F80N', 'F100A', 'G40')
 
 
@@ -38,7 +39,7 @@ def sample(channel, cutoff, fetcher=radar.fetch):
     errors = 0
     for query in QUERIES:
         before = None
-        for _ in range(2):
+        for _ in range(4 if query in {'Frosty', 'B60V2', 'B60 V2', 'MACH1 Frosty'} else 2):
             params = {'q': query}
             if before is not None:
                 params['before'] = before

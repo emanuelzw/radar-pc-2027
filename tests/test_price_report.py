@@ -2,6 +2,7 @@ import unittest
 from datetime import timedelta
 
 from scripts.price_report import summarize
+import radar
 from test_radar import NOW
 
 
@@ -31,3 +32,9 @@ class ReportTests(unittest.TestCase):
         ], NOW)
         self.assertEqual(variants[0]['name'], 'Braço F80N')
         self.assertEqual(variants[0]['n'], 2)
+
+    def test_frosty_is_priority_and_boreal_featured(self):
+        for model, marker in (('MACH1 Frosty', 'FOCO PRINCIPAL'), ('MACH1 Boreal Digital', 'MAIS RECORRENTE')):
+            message = radar.format_alert(model, 12000, 'https://shop.test/p/a', 'test/1', model, test=True)
+            self.assertIn(marker, message)
+            self.assertTrue(message.startswith('🧪 TESTE'))
