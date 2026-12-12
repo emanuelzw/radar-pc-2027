@@ -5,9 +5,13 @@ permissions:
   contents: read
 jobs:
   teste:
+    if: github.ref_name == 'main'
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Ler canal e enviar uma oferta de teste
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

@@ -1,32 +1,105 @@
 # Radar PC 2027
 
-O radar consulta seis canais públicos (incluindo o Morcegão Promos) do Telegram, sem consultar lojas.
-Alerta para o MACH1 Wind A60 ARGB até R$ 150 e braços articulados para monitor
-até R$ 100, com destaque abaixo de R$ 80. Os preços e o estoque são anunciados
-nos posts e não confirmados na loja. Quando anunciado, o alerta inclui o
-cupom (por exemplo, 'Cupom: PIX10' ou 'use o cupom PIX10'). Se o post
-apenas mandar ativar o cupom, o alerta aponta para o anúncio original.
+Monitor de seis canais públicos do Telegram, incluindo Morcegão Promos. Não consulta
+lojas nem confirma estoque. Não requer bibliotecas Python, APIs pagas ou banco externo.
 
-## Operação
+| Produto | Limite para alerta |
+| --- | --- |
+| MACH1 Wind A60 ARGB | R$ 150 |
+| Braço articulado para monitor | R$ 100 (destaque abaixo de R$ 80) |
 
-- **Actions → Radar PC**: mostra a cobertura por canal e as execuções recentes
-  no resumo de cada rodada. Qualquer falha de leitura, cobertura incompleta ou
-  erro de envio deixa a execução vermelha sem impedir os demais canais/envios.
-- O cron solicita uma rodada a cada 5 minutos em main. O GitHub pode atrasar
-  ou descartar execuções; o intervalo não é garantido. Compare as colunas de
-  criação e início no resumo. O radar cobre a última rodada agendada bem-sucedida
-  com 15 minutos de sobreposição, limitada a 24 horas e a seis páginas por canal.
-  Se o atraso exceder 24 horas, o bot não recupera posts mais antigos.
-- Para testar sem segredos nem alertas:
-  **Actions → Testes offline**, ou `python -m unittest discover -s tests -v`.
-  Rodar **Radar PC** manualmente também é offline por padrão. Para enviar
-  alertas reais nessa opção, selecione main e habilite o campo de envio.
-- Os workflows **Teste oferta real**, **Teste histórico braços** e **Teste
-  Telegram** enviam uma mensagem real somente quando iniciados manualmente.
-  Configure TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID nos Secrets do repositório.
-- Para pausar, desabilite **Radar PC** na aba Actions. Nenhum token deve ser
-  colocado no código.
-- O estado salva os alertas depois de cada envio confirmado. Se houver falha
-  ao publicar o histórico, preserve o artefato e recupere o seen.json antes de
-  rodar de novo. Um encerramento forçado ou timeout ambíguo no Telegram pode
-  causar reenvio; links encurtados diferentes nem sempre revelam o mesmo produto.
+## Agendamento e confiabilidade
+
+- **Actions → Radar PC** solicita uma rodada a cada 5 minutos em `main`. O
+  GitHub pode atrasar ou descartar cron; o intervalo não é garantido.
+- O Worker em `scheduler/cloudflare` é um segundo relógio independente:
+  verifica a cada 5 minutos, em minuto diferente do GitHub, e dispara somente
+  se não houver rodada pendente/ativa ou sucesso recente (8 minutos).
+  O GitHub continua sendo o executor. GitHub/Cloudflare indisponíveis podem
+  causar atraso; o watchdog não garante entrega em tempo real.
+- Canais são lidos em paralelo (até 3), com timeout, três tentativas nas
+  falhas transitórias e paginação limitada (16 páginas e 90 segundos por canal,
+  mais a última requisição). Um canal com falha não trava os demais.
+- Cada canal tem seu próprio checkpoint, atualizado no máximo a cada 15
+  minutos após leitura e envio bem-sucedidos, com sobreposição de 15 minutos.
+  Falha de leitura ou envio mantém o checkpoint para nova tentativa.
+  A recuperação é limitada a 24h; lacuna maior e cobertura incompleta aparecem
+  como aviso no resumo e deixam a execução vermelha.
+- As rodadas reais são serializadas. O resumo mostra criação, início,
+  conclusão, cobertura por canal e quantidade de alertas/falhas.
+- Para pausar, desabilite o workflow **Radar PC** e o cron do Worker se publicado.
+
+### Ativar o relógio externo (opcional; plano gratuito)
+
+O código não publica automaticamente nenhum Worker, nem cria token ou serviço
+pago. Após integrar o PR:
+
+1. Crie um token GitHub de escopo restrito ao repositório `radar-pc-2027`,
+   com permissão **Actions: Read and write**, sem acesso aos demais repositórios.
+2. No Cloudflare Workers, use o plano Free e o projeto
+   `scheduler/cloudflare` (Wrangler). Configure o segredo
+   `GITHUB_RADAR_TOKEN` por `wrangler secret put GITHUB_RADAR_TOKEN`;
+   nunca coloque o token em arquivos ou logs.
+3. Publique com `wrangler deploy`. Por padrão `SEND_LIVE = "false"`, o
+   relógio dispara apenas testes offline, sem mensagens reais.
+   Verifique o resultado na aba Actions. Para produção, altere `SEND_LIVE`
+   para `"true"` e publique novamente. O Worker não expõe endpoint HTTP.
+4. Confira o gatilho Cron e os logs. O GitHub precisa aceitar o dispatch da
+   branch main. Token expirado ou permissão insuficiente aparecem como falha.
+   Não é necessário ativar plano pago; o uso previsto deve ser conferido
+   nas cotas gratuitas das contas.
+
+## Produtos, preços e cupons
+
+- Identifica o produto no título, não em recomendações no rodapé. Rejeita
+  usados, kits, acessórios e suportes para outros dispositivos.
+- Trabalha em centavos; interpreta preço promocional, PIX e preço riscado,
+  ignora parcelas, frete, cashback e valores de desconto explicitamente
+  identificados. Não aplica desconto de cupom por conta própria. Valores
+  ambíguos, faixas e preços apenas antigos são descartados.
+- Detecta códigos anunciados (inclusive novos códigos para uma oferta),
+  instruções de ativação e alguns sinais de expiração. Cupom, preço e estoque
+  **não são validados** na loja. Link de produto é preferido; links ambíguos
+  são rejeitados. Links encurtados distintos podem representar o mesmo item.
+
+## Armazenamento sem banco pago
+
+Após a primeira execução real, a branch **radar-state** armazena apenas
+`seen.json` versão 2, migrando automaticamente a lista/mapa de hashes de
+`main`. O código em main não é alterado por rodadas de monitoramento.
+
+- Alertas confirmados são salvos localmente após cada envio. A deduplicação
+  por post/produto/preço/cupom usa até 7 dias (mesmo produto/preço/cupom em
+  canais diferentes: 24h). Códigos de cupom entram apenas como hashes.
+- Histórico de preços anunciados, inclusive acima dos limites, com até 30
+  dias, 300 produtos e 30 pontos por produto (centavos e data). Registra
+  mudanças e até um ponto diário se o preço permanecer igual. URLs
+  canônicas são identificadas por hash, não armazenadas.
+- Metadados de progresso por canal, até 10 mil hashes de alertas e gravação
+  atômica local. A publicação só cria commit se o conteúdo mudou e recusa
+  sobrescrever estado concorrente (sem force push). O histórico de commits
+  Git permanece mesmo após a expiração dos registros no arquivo atual.
+- Se persistir falhar, o workflow fica vermelho e preserva o artefato
+  `historico-radar-para-recuperacao` por 7 dias. Antes de repetir, confira o
+  artefato e recupere o estado na branch radar-state sem perder dados mais
+  recentes. Encerramento forçado ou resposta ambígua da API Telegram pode
+  causar reenvio; não existe garantia de entrega exatamente uma vez.
+
+## Testes e segurança
+
+Configure `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` nos Secrets do
+repositório. Nenhuma credencial entra no histórico. Sem segredos, a rodada
+de produção falha antes de consultar os canais.
+
+**Actions → Testes offline** ou execute localmente:
+
+```sh
+python -m unittest discover -s tests -v
+node --test scheduler/cloudflare/tests/*.test.mjs
+bash tests/test_state_store.sh
+```
+
+A CI roda sem rede externa nem segredos nos testes. O workflow Radar PC manual
+é offline por padrão; o envio real exige explicitamente `main` e `send_live`.
+Os workflows de teste real são manuais, somente em main, e enviam mensagens
+reais. A permissão de escrita no conteúdo é concedida apenas ao job de produção.

@@ -1,4 +1,5 @@
 name: Radar PC
+run-name: "${{ github.ref_name == 'main' && (github.event_name == 'schedule' || inputs.send_live) && 'Radar PC - produção' || 'Radar PC - teste offline' }}"
 on:
   workflow_dispatch:
     inputs:
@@ -9,74 +10,64 @@ on:
   schedule:
     - cron: '2-59/5 * * * *'
 permissions:
-  contents: write
-  actions: read
-concurrency:
-  group: radar-pc
-  cancel-in-progress: false
+  contents: read
 jobs:
-  radar:
+  offline:
+    if: github.event_name == 'workflow_dispatch' && (github.ref_name != 'main' || !inputs.send_live)
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-        id: checkout
         with:
-          ref: ${{ github.ref_name }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Registrar cadência e última execução bem-sucedida
-        if: github.ref_name == 'main'
+      - run: python -m unittest discover -s tests -v
+      - run: node --test scheduler/cloudflare/tests/*.test.mjs
+      - run: bash tests/test_state_store.sh
+  radar:
+    if: github.ref_name == 'main' && (github.event_name == 'schedule' || inputs.send_live)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: radar-pc-live
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Registrar cadência recente
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/radar.yml/runs"
           {
-            echo '### Cadência recente do GitHub Actions'
-            if ! gh api -X GET "$endpoint" -f branch=main -f event=schedule -F per_page=6 \
-                --jq '.workflow_runs[] | [.created_at, .run_started_at, (.conclusion // .status)] | @tsv'; then
-              echo 'Não foi possível consultar a cadência.'
-            fi
+            echo '### Cadência recente (criação, início, resultado)'
+            gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/radar.yml/runs" -f branch=main -F per_page=10 \
+                --jq '.workflow_runs[] | [.event, .display_title, .created_at, .run_started_at, (.conclusion // .status)] | @tsv' \
+                || echo 'Não foi possível consultar a cadência.'
           } >> "$GITHUB_STEP_SUMMARY"
-          if last=$(gh api -X GET "$endpoint" -f branch=main -f status=success -F per_page=20 \
-              --jq '[.workflow_runs[] | select(.event == "schedule") | .run_started_at] | first // empty'); then
-            echo "RADAR_SCAN_SINCE=$last" >> "$GITHUB_ENV"
-          fi
-      - name: Testar sem rede e sem Telegram
-        if: github.event_name == 'workflow_dispatch' && (github.ref_name != 'main' || !inputs.send_live)
-        run: python -m unittest discover -s tests -v
+      - name: Carregar estado persistente
+        id: load
+        run: bash scripts/state-store.sh load "$RUNNER_TEMP/radar-state-parent"
       - name: Consultar canais e enviar alertas
         id: radar
-        if: github.ref_name == 'main' && (github.event_name == 'schedule' || inputs.send_live)
         run: python radar.py
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      - name: Salvar alertas já entregues, mesmo se a rodada falhar
+      - name: Salvar estado mesmo em caso de falha parcial
         id: persist
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.radar.outcome != 'skipped' }}
-        run: |
-          set -euo pipefail
-          git add seen.json
-          git diff --cached --quiet && exit 0
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'Atualiza histórico de alertas'
-          for attempt in 1 2 3; do
-            if git push origin HEAD:main; then exit 0; fi
-            if [ "$attempt" -eq 3 ]; then break; fi
-            if ! git pull --rebase origin main; then
-              git rebase --abort || true
-              exit 1
-            fi
-            if [ "$attempt" -lt 3 ]; then sleep "$attempt"; fi
-          done
-          echo '::error::Histórico não salvo. Preserve o artefato antes de reexecutar.'
-          exit 1
+        if: ${{ always() && !cancelled() && steps.load.outcome == 'success' && (steps.radar.outcome == 'success' || steps.radar.outcome == 'failure') }}
+        run: bash scripts/state-store.sh save "$RUNNER_TEMP/radar-state-parent"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && steps.persist.outcome == 'failure' }}
+        if: ${{ always() && !cancelled() && steps.persist.outcome == 'failure' }}
         with:
           name: historico-radar-para-recuperacao
           path: seen.json

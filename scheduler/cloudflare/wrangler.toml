@@ -6,3 +6,6 @@ preview_urls = false
 
 [vars]
 SEND_LIVE = "false"
+
+[triggers]
+crons = ["4-59/5 * * * *"]
