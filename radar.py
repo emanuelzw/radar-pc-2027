@@ -15,10 +15,37 @@ from pathlib import Path
 
 CHANNELS = ['tosemkit', 'PoisonPromos', 'kleitechpromos', 'TalkPC', 'Fraguas84Oficial', 'morcegao_promos']
 ARM_PATTERN = r'\b(?:bra[çc]os?|suportes?|f80n?|f100a|g40)\b'
-TARGETS = [
-    (r'\bwind\s*a60\b', 15000, 'MACH1 Wind A60 ARGB'),
-    (ARM_PATTERN, 10000, 'Braço articulado para monitor'),
-]
+ARM_NAME = 'Braço articulado para monitor'
+ARM_LIMIT = 10000
+MACH1_LIMIT = 15000
+MACH1_BRAND = re.compile(r'\bmach[ \t-]*(?:1|one)\b', re.I)
+AIR_COOLER_TYPE = re.compile(r'\b(?:air[ \t-]*cooler|cooler\s+[aà]\s+ar|cooler\s+(?:de\s+)?torre)\b', re.I)
+# Families advertised by MACH1 and its Brazilian retailers; the generic rule
+# also recognizes new models explicitly described as an air cooler.
+MACH1_FAMILIES = (
+    ('Wind', r'wind'), ('Echo', r'echo'), ('Boreal', r'boreal'),
+    ('Frosty', r'frosty'), ('Iced', r'iced'), ('Storm', r'storm'),
+    ('Typhoon', r'typhoon'), ('Vortex Pro', r'vortex(?:\s+pro)?'),
+    ('Artic', r'arctic|artic'), ('Astro', r'astro'),
+)
+MACH1_SKUS = (
+    ('Typhoon', r'a60[ _-]*h[ _-]*argb'),
+    ('Wind', r'a60[ _-]*argb'),
+    ('Echo', r'p50i(?:[ _-]+(?:wh|bk))?[ _-]*dig'),
+    ('Iced', r'p50i[ _-]*bk[ _-]*v2'),
+    ('Vortex Pro', r'b60t'),
+    ('Frosty', r'b60[ _-]*v2'),
+    ('Artic', r'b60[ _-]*dig|a40'),
+    ('Astro', r'p60t[ _-]*dig'),
+    ('Boreal', r'b40s|b50[ _-]*argb'),
+)
+WATER_COOLER = re.compile(r'\b(?:water[ \t-]*cooler|cooler\s+l[ií]quido|aio|radiador)\b', re.I)
+COOLER_ACCESSORY = re.compile(
+    r'\b(?:ventoinhas?|fans?|pe[çc]as?|adaptadores?|suportes?|pastas?\s+t[eé]rmicas?|'
+    r'parafusos?|cabos?|controladoras?)\s+(?:para|do|da|de)\b', re.I)
+OTHER_PRODUCT = re.compile(
+    r'^\W*(?:mach[ \t-]*(?:1|one)\s+)?(?:ventoinhas?|fans?|kit|combo|pasta\s+t[eé]rmica|'
+    r'adaptador|suporte|gabinete|fonte|ssd|mem[oó]ria|placa)\b', re.I)
 MONEY = r'R\$[ \t]*(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?(?!\d|[.,]\d)'
 PROMO_PRICE = re.compile(r'\bde\s+' + MONEY + r'\s*(?:\n\s*|[|→–—-]\s*)?por\s+' + MONEY, re.I)
 INSTALLMENT = re.compile(r'\b\d+\s*x\s*(?:de\s*)?' + MONEY, re.I)
@@ -36,7 +63,7 @@ def product_heading(body):
         line = line.strip()
         if not re.search(r'[A-Za-zÀ-ÿ]{3}', line):
             continue
-        if (BANNER.search(line) and not re.search(ARM_PATTERN + r'|\bwind\b', line, re.I)) or re.match(
+        if (BANNER.search(line) and not re.search(ARM_PATTERN + r'|\bwind\b|\bmach[ \t-]*(?:1|one)\b', line, re.I)) or re.match(
                 r'^\W*(?:oferta(?: rel[aâ]mpago)?|promo(?:[çc][aã]o)?|alerta|imperd[ií]vel|achado|ofert[aã]o)\W*$', line, re.I):
             continue
         return line
@@ -53,6 +80,44 @@ def is_arm(body):
     return bool(re.search(ARM_PATTERN, title, re.I) and relevant and articulated
                 and not (wrong_device or accessory or monitor_with_arm
                          or re.match(r'^\W*monitor(?:es)?\b', title, re.I)))
+
+
+
+def mach1_air_cooler(body):
+    """Identify the product independently of price, link or coupon."""
+    title = unicodedata.normalize('NFKC', product_heading(body))
+    if (not MACH1_BRAND.search(title) or WATER_COOLER.search(title)
+            or COOLER_ACCESSORY.search(title) or OTHER_PRODUCT.search(title)):
+        return None
+    explicit = AIR_COOLER_TYPE.search(title)
+    if not explicit and re.search(r'\b(?:gabinete|ssd|fonte|ventoinhas?|fans?|pasta\s+t[eé]rmica)\b', title, re.I):
+        return None
+    # Known family/SKU in the heading or explicitly an air cooler of the brand.
+    for family, pattern in (*MACH1_FAMILIES, *MACH1_SKUS):
+        if not re.search(r'\b(?:' + pattern + r')\b', title, re.I):
+            continue
+        if family == 'Wind' and re.search(r'\ba60\b', title, re.I) and re.search(r'\bargb\b', title, re.I):
+            return 'MACH1 Wind A60 ARGB'  # preserve the earlier identity
+        name = 'MACH1 ' + family
+        if re.search(r'\bdigital\b|\bdig\b', title, re.I):
+            name += ' Digital'
+        if re.search(r'\bargb\b', title, re.I):
+            name += ' ARGB'
+        return name
+    if explicit:
+        return 'MACH1 Air Cooler'
+    return None
+
+
+def identify_product(body):
+    body = check_product(body)
+    if not body:
+        return None
+    return mach1_air_cooler(body) or (ARM_NAME if is_arm(body) else None)
+
+
+def price_limit(name):
+    return ARM_LIMIT if name == ARM_NAME else MACH1_LIMIT
 
 
 class Parser(HTMLParser):
@@ -210,7 +275,7 @@ def format_alert(name, price, link, post_id, body, test=False):
     if brace and price < 8000:
         prefix = ('🧪 TESTE • ' if test else '🔥 ') + 'OFERTA ESPECIAL — ABAIXO DE R$ 80'
     lines = [prefix, '', name, f'💰 R$ {amount}']
-    if brace:
+    if body:
         lines.append('Anúncio: ' + ' '.join(body.split())[:220])
     coupon = coupon_line(body)
     if coupon:
@@ -375,27 +440,21 @@ def candidate(post):
     body = check_product(''.join(post['text']))
     if not body:
         return None
+    name = identify_product(body)
+    if not name:
+        return None
     price = extract_price(body)
     if price is None or price <= 0:
         return None
     link = choose_link(post['links'])
     if not link:
         return None
-    for pattern, limit, name in TARGETS:
-        if name.startswith('Braço'):
-            match = is_arm(body)
-        else:
-            title = product_heading(body)
-            match = (all(re.search(rule, title, re.I) for rule in (pattern, r'mach\s*1', r'\bargb\b'))
-                     and not re.search(r'\b(?:ventoinha|fan|pe[çc]a|adaptador|suporte)\s+(?:para|do|de)\b', title, re.I))
-        if match:
-            return (name, price, link, post['id'], body)
-    return None
+    return (name, price, link, post['id'], body)
 
 
 def offer(post):
     item = candidate(post)
-    if item and item[1] <= next(limit for _, limit, name in TARGETS if name == item[0]):
+    if item and item[1] <= price_limit(item[0]):
         return item
     return None
 
@@ -520,7 +579,7 @@ def run(*, channels=CHANNELS, state_path=Path('seen.json'), now=None,
             continue
         record_price(state, item, date)
         name, price, link, post_id, body = item
-        if price > next(limit for _, limit, target in TARGETS if name == target):
+        if price > price_limit(name):
             continue
         # Preserve compatibility with previously saved deduplication hashes.
         codes = tuple(sorted(code.casefold() for code in coupon_codes(body)))

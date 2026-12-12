@@ -5,7 +5,7 @@ lojas nem confirma estoque. Não requer bibliotecas Python, APIs pagas ou banco 
 
 | Produto | Limite para alerta |
 | --- | --- |
-| MACH1 Wind A60 ARGB | R$ 150 |
+| Todos os air coolers MACH1 | R$ 150 |
 | Braço articulado para monitor | R$ 100 (destaque abaixo de R$ 80) |
 
 ## Agendamento e confiabilidade
@@ -53,6 +53,10 @@ pago. Após integrar o PR:
 
 ## Produtos, preços e cupons
 
+- Reconhece todas as linhas MACH1: Wind, Echo, Boreal, Frosty, Iced, Storm,
+  Typhoon, Vortex Pro, Artic e Astro; também identifica modelos novos
+  anunciados explicitamente como air cooler MACH1. A identificação não
+  depende do preço; water coolers e ventoinhas avulsas ficam fora.
 - Identifica o produto no título, não em recomendações no rodapé. Rejeita
   usados, kits, acessórios e suportes para outros dispositivos.
 - Trabalha em centavos; interpreta preço promocional, PIX e preço riscado,
@@ -105,3 +109,10 @@ A CI roda sem rede externa nem segredos nos testes. O workflow Radar PC manual
 é offline por padrão; o envio real exige explicitamente `main` e `send_live`.
 Os workflows de teste real são manuais, somente em main, e enviam mensagens
 reais. A permissão de escrita no conteúdo é concedida apenas ao job de produção.
+
+### Diagnóstico MACH1 sem preço
+
+O workflow **Diagnóstico MACH1 sem preço** consulta uma amostra de anúncios
+públicos e lista os modelos reconhecidos, sem exigir preço, enviar alertas ou
+alterar o armazenamento. Os testes offline também cobrem anúncios sem preço,
+modelos novos, SKUs conhecidos e rejeição de coolers líquidos/acessórios.

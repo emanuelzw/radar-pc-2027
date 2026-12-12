@@ -1,0 +1,21 @@
+name: Diagnóstico MACH1 sem preço
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/diagnostico-mach1.yml'
+      - 'scripts/diagnose_mach1.py'
+permissions:
+  contents: read
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m scripts.diagnose_mach1
