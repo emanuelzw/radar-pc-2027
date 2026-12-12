@@ -116,3 +116,15 @@ O workflow **Diagnóstico MACH1 sem preço** consulta uma amostra de anúncios
 públicos e lista os modelos reconhecidos, sem exigir preço, enviar alertas ou
 alterar o armazenamento. Os testes offline também cobrem anúncios sem preço,
 modelos novos, SKUs conhecidos e rejeição de coolers líquidos/acessórios.
+
+### Histórico de ofertas e foco atual
+
+O workflow **Histórico de preços Radar** pesquisa uma amostra pública de até
+30 dias dos seis canais, sem teto de preço. Agrupa variantes e famílias,
+calcula média, mínimo, máximo, preço recente e quantidade após deduplicação.
+Não valida compra ou preço na loja, nem envia alertas. A amostra depende dos
+resultados públicos da busca; não representa todas as ofertas existentes.
+
+O Frosty é marcado como foco principal nos alertas. O Boreal recebe destaque
+de linha mais recorrente na amostra histórica de dezembro de 2026. Os tetos
+de alerta continuam R$ 150 (air coolers) e R$ 100 (braços).

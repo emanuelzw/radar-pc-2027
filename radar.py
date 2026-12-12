@@ -272,6 +272,10 @@ def format_alert(name, price, link, post_id, body, test=False):
     amount = f'{price // 100:,}'.replace(',', '.') + f',{price % 100:02d}'
     brace = name.startswith('Braço')
     prefix = '🧪 TESTE DE OFERTA' if test else '🚨 OFERTA ENCONTRADA'
+    if name.startswith('MACH1 Frosty'):
+        prefix = ('🧪 TESTE • ' if test else '🎯 ') + 'FOCO PRINCIPAL — MACH1 FROSTY'
+    elif name.startswith('MACH1 Boreal'):
+        prefix = ('🧪 TESTE • ' if test else '⭐ ') + 'MACH1 BOREAL — LINHA MAIS RECORRENTE NA AMOSTRA'
     if brace and price < 8000:
         prefix = ('🧪 TESTE • ' if test else '🔥 ') + 'OFERTA ESPECIAL — ABAIXO DE R$ 80'
     lines = [prefix, '', name, f'💰 R$ {amount}']
