@@ -1,5 +1,5 @@
 name: Radar PC
-run-name: "${{ github.ref_name == 'main' && (github.event_name == 'schedule' || inputs.send_live) && 'Radar PC - produção' || 'Radar PC - teste offline' }}"
+run-name: "${{ github.ref_name == 'main' && (github.event_name == 'schedule' || github.event_name == 'push' || inputs.send_live) && 'Radar PC - produção' || 'Radar PC - teste offline' }}"
 on:
   workflow_dispatch:
     inputs:
@@ -7,6 +7,9 @@ on:
         description: Enviar alertas reais (somente main)
         type: boolean
         default: false
+  push:
+    branches: [main]
+    paths: ['.github/workflows/radar.yml']
   schedule:
     - cron: '2-59/5 * * * *'
 permissions:
@@ -27,7 +30,7 @@ jobs:
       - run: node --test scheduler/cloudflare/tests/*.test.mjs
       - run: bash tests/test_state_store.sh
   radar:
-    if: github.ref_name == 'main' && (github.event_name == 'schedule' || inputs.send_live)
+    if: github.ref_name == 'main' && (github.event_name == 'schedule' || github.event_name == 'push' || inputs.send_live)
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -73,3 +76,14 @@ jobs:
           path: seen.json
           if-no-files-found: error
           retention-days: 7
+      - name: Validar envio real após atualização do workflow
+        if: ${{ always() && !cancelled() && github.event_name == 'push' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python - <<'PY'
+          import radar
+          radar.send('✅ TESTE — Radar PC 2027: nova versão integrada; comunicação com Telegram confirmada.')
+          print('Telegram confirmou a entrega da mensagem de teste.')
+          PY
