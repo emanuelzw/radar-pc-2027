@@ -120,6 +120,44 @@ def price_limit(name):
     return ARM_LIMIT if name == ARM_NAME else MACH1_LIMIT
 
 
+
+def cooler_tdp(name, body):
+    """Return known advertised rating; ambiguous models are not assumed eligible."""
+    title = unicodedata.normalize('NFKC', product_heading(body))
+    if name.startswith('MACH1 Boreal'):
+        if re.search(r'\bb50\b', title, re.I) and not re.search(r'\bb40s?\b', title, re.I):
+            return 235
+        if re.search(r'\bb40s\b', title, re.I):
+            return 200
+        if re.search(r'\bb40\b', title, re.I):
+            return 220
+        return None
+    if name.startswith('MACH1 Artic'):
+        if re.search(r'\ba40\b', title, re.I):
+            return 200
+        if re.search(r'\bb60\b', title, re.I) or ' Digital' in name:
+            return 245
+        return None
+    for family, tdp in (
+        ('Wind', 250), ('Typhoon', 250), ('Frosty', 245),
+        ('Echo', 235), ('Iced', 235), ('Vortex Pro', 260),
+        ('Astro', 260), ('Storm', 220),
+    ):
+        if name == 'MACH1 ' + family or name.startswith('MACH1 ' + family + ' '):
+            return tdp
+    return None
+
+
+def alert_eligible(item):
+    name, price, _, _, body = item
+    if price > price_limit(name):
+        return False
+    if name == ARM_NAME:
+        return True
+    tdp = cooler_tdp(name, body)
+    return tdp is not None and tdp >= 235
+
+
 class Parser(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -458,7 +496,7 @@ def candidate(post):
 
 def offer(post):
     item = candidate(post)
-    if item and item[1] <= price_limit(item[0]):
+    if item and alert_eligible(item):
         return item
     return None
 
@@ -583,7 +621,7 @@ def run(*, channels=CHANNELS, state_path=Path('seen.json'), now=None,
             continue
         record_price(state, item, date)
         name, price, link, post_id, body = item
-        if price > price_limit(name):
+        if not alert_eligible(item):
             continue
         # Preserve compatibility with previously saved deduplication hashes.
         codes = tuple(sorted(code.casefold() for code in coupon_codes(body)))

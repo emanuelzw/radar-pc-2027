@@ -5,7 +5,7 @@ lojas nem confirma estoque. Não requer bibliotecas Python, APIs pagas ou banco 
 
 | Produto | Limite para alerta |
 | --- | --- |
-| Todos os air coolers MACH1 | R$ 150 |
+| Air coolers MACH1 com TDP anunciado de 235 W ou mais | R$ 150 |
 | Braço articulado para monitor | R$ 100 (destaque abaixo de R$ 80) |
 
 ## Agendamento e confiabilidade
@@ -128,3 +128,14 @@ resultados públicos da busca; não representa todas as ofertas existentes.
 O Frosty é marcado como foco principal nos alertas. O Boreal recebe destaque
 de linha mais recorrente na amostra histórica de dezembro de 2026. Os tetos
 de alerta continuam R$ 150 (air coolers) e R$ 100 (braços).
+
+### Critério térmico para alertas (235 W ou mais)
+
+- Prioridade: Frosty B60V2 (245 W).
+- Elegíveis: Boreal B50 ARGB, Echo Digital e Iced (235 W); Artic Digital
+  B60 (245 W); Wind e Typhoon (250 W); Vortex Pro e Astro (260 W).
+- Boreal B40/B40S, Storm e Artic A40 não geram alertas. Variantes ambíguas
+  e modelos novos sem especificação confirmada não geram alertas de cooler;
+  continuam identificáveis para o histórico de preços.
+- O teto R$ 150 e a regra dos braços articulados não mudaram. TDP é uma
+  especificação anunciada, não garantia de temperatura real.
