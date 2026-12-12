@@ -26,7 +26,7 @@ def ads(*ids, channel=CHANNEL):
 
 class RadarTests(unittest.TestCase):
     def test_explicit_discount(self):
-        self.assertEqual(radar.extract_price('De R$ 120,90<br>Não'), 12090)
+        self.assertIsNone(radar.extract_price('De R$ 120,90<br>Não'))
         self.assertEqual(radar.extract_price('De R$ 120,90\nPor R$ 79,90 ou 10x de R$ 7,99'), 7990)
         self.assertEqual(radar.extract_price('R$ 1.099,90'), 109990)
         self.assertIsNone(radar.extract_price('R$ 120 ou R$ 79'))
@@ -114,7 +114,7 @@ class RadarTests(unittest.TestCase):
             kwargs = dict(channels=[CHANNEL], state_path=state, now=NOW,
                           fetcher=lambda _: pages, log=lambda _: None)
             self.assertEqual(radar.run(**kwargs, sender=flaky), (1, 2))
-            self.assertEqual(len(json.loads(state.read_text())), 4)
+            self.assertEqual(len(json.loads(state.read_text())['seen']), 4)
             retry = []
             self.assertEqual(radar.run(**kwargs, sender=retry.append), (0, 1))
             self.assertIn('R$ 59', retry[0])

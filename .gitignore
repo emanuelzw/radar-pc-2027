@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+seen.tmp
+seen.json.tmp
+.env
+.dev.vars
+.wrangler/

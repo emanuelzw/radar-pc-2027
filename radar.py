@@ -1,7 +1,12 @@
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import ipaddress
 import json
 import os
 import re
+import time
+import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -14,23 +19,40 @@ TARGETS = [
     (r'\bwind\s*a60\b', 15000, 'MACH1 Wind A60 ARGB'),
     (ARM_PATTERN, 10000, 'Braço articulado para monitor'),
 ]
-MONEY = r'R\$\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?(?![\d.,]\d)'
+MONEY = r'R\$[ \t]*(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?(?!\d|[.,]\d)'
 PROMO_PRICE = re.compile(r'\bde\s+' + MONEY + r'\s*(?:\n\s*|[|→–—-]\s*)?por\s+' + MONEY, re.I)
 INSTALLMENT = re.compile(r'\b\d+\s*x\s*(?:de\s*)?' + MONEY, re.I)
+PRICE_CONDITION = re.compile(r'\b(?:a partir de|at[eé]|economize|desconto de|cashback de|frete de)\s*' + MONEY, re.I)
+NON_PRICE_LINE = re.compile(r'^\W*(?:(?:valor (?:do|de) )?(?:frete|cashback|desconto|cupom|economia)|economize)\b', re.I)
 BANNER = re.compile(r'(?im)^.*\b(?:t[oô]\s+sem\s+kit|tosemkit(?:\.com\.br)?)\b.*$')
 USED = re.compile(r'\b(?:usado|seminovo|recondicionado|open box)\b', re.I)
 BUNDLE = re.compile(r'\b(?:kit|combo)\s+(?:(?:com|de|c/)\s+)?(?:[2-9]\d*\b|dois\b|duas\b|suportes?\b|bra[çc]os?\b|wind\b|mach\s*1\b)|\b(?:suportes?|bra[çc]os?)\s*\+\s*(?:monitor|suporte|bra[çc]o)\b', re.I)
 RETENTION = timedelta(days=7)
 
 
+def product_heading(body):
+    """Use the first substantive product line, not footer recommendations."""
+    for line in body.splitlines():
+        line = line.strip()
+        if not re.search(r'[A-Za-zÀ-ÿ]{3}', line):
+            continue
+        if (BANNER.search(line) and not re.search(ARM_PATTERN + r'|\bwind\b', line, re.I)) or re.match(
+                r'^\W*(?:oferta(?: rel[aâ]mpago)?|promo(?:[çc][aã]o)?|alerta|imperd[ií]vel|achado|ofert[aã]o)\W*$', line, re.I):
+            continue
+        return line
+    return ''
+
+
 def is_arm(body):
-    relevant = re.search(r'\bmonitor(?:es)?\b', body, re.I)
-    articulated = re.search(r'\b(?:articulad[oa]s?|articula[çc][aã]o|pist[aã]o|g[aá]s|f80n?|f100a|g40)\b', body, re.I)
-    # Reject titles aimed at another device, not a TV mention elsewhere in the post.
-    headings = [line for line in body.splitlines() if re.search(ARM_PATTERN, line, re.I)]
-    title = headings[0] if headings else ''
+    title = product_heading(body)
+    relevant = re.search(r'\bmonitor(?:es)?\b', title, re.I)
+    articulated = re.search(r'\b(?:articulad[oa]s?|articula[çc][aã]o|pist[aã]o|g[aá]s|f80n?|f100a|g40)\b', title, re.I)
     wrong_device = re.search(r'\b(?:para|pra|p/)\s+(?:(?:uma?|o|a)\s+)?(?:tv|celular|tablet|microfone|televis[aã]o)\b', title, re.I)
-    return bool(headings and relevant and articulated and not wrong_device)
+    accessory = re.search(r'\b(?:adaptador|parafusos?|base|pe[çc]a|hastes?)\s+(?:para|de|do)\b', title, re.I)
+    monitor_with_arm = re.search(r'\bmonitor(?:es)?\b.*\b(?:com|acompanha)\s+(?:um\s+)?(?:suporte|bra[çc]o)\b', title, re.I)
+    return bool(re.search(ARM_PATTERN, title, re.I) and relevant and articulated
+                and not (wrong_device or accessory or monitor_with_arm
+                         or re.match(r'^\W*monitor(?:es)?\b', title, re.I)))
 
 
 class Parser(HTMLParser):
@@ -63,6 +85,8 @@ class Parser(HTMLParser):
             self.anchor = (attrs['href'], [])
         if tag == 'br':
             self.post['text'].append('\n')
+        if tag in ('s', 'del', 'strike'):
+            self.post['text'].append('~~')
 
     def handle_data(self, data):
         if self.post and self.text_depth:
@@ -73,6 +97,8 @@ class Parser(HTMLParser):
     def handle_endtag(self, tag):
         if not self.post:
             return
+        if self.text_depth and tag in ('s', 'del', 'strike'):
+            self.post['text'].append('~~')
         if tag == 'a' and self.anchor:
             href, label = self.anchor
             self.post['links'].append((href, ''.join(label)))
@@ -87,10 +113,26 @@ class Parser(HTMLParser):
                 self.post = None
 
 
-def fetch(url):
+def fetch(url, *, attempts=3, sleeper=time.sleep):
+    """Retry transient reads only. Never retry a potentially delivered Telegram send."""
     req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
-    with urllib.request.urlopen(req, timeout=7) as response:
-        return response.read().decode('utf-8', 'replace')
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(req, timeout=7) as response:
+                content = response.read(2_000_001)
+                if len(content) > 2_000_000:
+                    raise ValueError('Página maior que o limite')
+                return content.decode('utf-8', 'replace')
+        except urllib.error.HTTPError as exc:
+            if exc.code not in {408, 429, 500, 502, 503, 504} or attempt == attempts - 1:
+                raise
+            retry_after = exc.headers.get('Retry-After', '') if exc.headers else ''
+            delay = min(10, int(retry_after)) if retry_after.isdecimal() else 2 ** attempt
+        except (urllib.error.URLError, TimeoutError):
+            if attempt == attempts - 1:
+                raise
+            delay = 2 ** attempt
+        sleeper(delay)
 
 
 def send(msg):
@@ -110,7 +152,7 @@ def send(msg):
 
 
 COUPON_PREFIX = re.compile(
-    r'(?im)\b(?:c[oó]digo\s+(?:d[eo]\s+)?cupom|cupom)(?:[ \t]*\*{1,2})?[ \t]*(?:[:：=][ \t]*(?:\*{1,2}[ \t]*)?(?:\n[ \t]*)?|[ \t]+)'
+    r'(?im)\b(?:c[oó]digo\s+(?:d[eo]\s+)?cupom|cupom(?:\s+de\s+desconto)?|(?:use|aplique|digite)\s+o\s+c[oó]digo)(?:[ \t]*\*{1,2})?[ \t]*(?:[:：=][ \t]*(?:\*{1,2}[ \t]*)?(?:\n[ \t]*)?|[ \t]+)'
 )
 COUPON_CODE = re.compile(
     r'[\x60\x22\x27*“‘]*([A-Za-z0-9][A-Za-z0-9_-]{2,29})(?![\w/-]|\.[A-Za-z0-9])'
@@ -120,6 +162,8 @@ COUPON_WORDS = {
     'desconto', 'disponivel', 'especial', 'exclusivo', 'indisponivel',
     'limitado', 'loja', 'nenhum', 'oferta', 'para', 'resgate', 'sem',
     'verifique', 'validade', 'vencido', 'expirado', 'esgotado', 'http', 'https', 'pix',
+    'abaixo', 'acima', 'aqui', 'agora', 'app', 'auto', 'automaticamente', 'carrinho',
+    'clique', 'codigo', 'disponiveis', 'necessario', 'novo', 'selecione', 'utilize', 'valido', 'valida',
 }
 
 
@@ -134,9 +178,11 @@ def coupon_codes(body):
         if not candidate:
             continue
         code = candidate.group(1)
+        tail = body[candidate.end():].partition('\n')[0]
+        if re.search(r'\b(?:expirad[oa]|esgotad[oa]|vencid[oa]|inv[aá]lid[oa])\b', tail, re.I):
+            continue
         if code.casefold() in COUPON_WORDS or not any(char.isalpha() for char in code):
             continue
-        tail = body[candidate.end():].partition('\n')[0]
         if not (code.isupper() or any(char.isdigit() for char in code)
                 or re.fullmatch(r'[ \t\x60\x22\x27*”’.,;!?)]*', tail)):
             continue
@@ -152,7 +198,7 @@ def coupon_line(body):
     codes = coupon_codes(body)
     if codes:
         return '🎟 Cupom anunciado: ' + ', '.join(codes)
-    if re.search(r'\b(?:ative|resgate|clique para ativar)\s+(?:o\s+)?cupom\b', body, re.I):
+    if re.search(r'\b(?:ative|resgate|clique para ativar|aplique|selecione)\s+(?:o\s+)?cupom\b|\bcupom\s+autom[aá]tico\b', body, re.I):
         return '🎟 Cupom sem código no post; veja como ativar no anúncio original.'
     return None
 
@@ -168,7 +214,7 @@ def format_alert(name, price, link, post_id, body, test=False):
         lines.append('Anúncio: ' + ' '.join(body.split())[:220])
     coupon = coupon_line(body)
     if coupon:
-        lines.append(coupon)
+        lines.append(coupon + ' (não validado na loja)')
     lines.extend(['', '🛒 ' + link, '📢 https://t.me/' + post_id, '',
                   'Preço e estoque não verificados na loja.'])
     return '\n'.join(lines)
@@ -179,7 +225,26 @@ def cents(reais, centavos):
 
 
 def extract_price(body):
+    # Ignore only explicit ancillary amounts, not other possible product prices.
+    body = unicodedata.normalize('NFKC', body).replace('**', '')
+    body = re.sub(r'~~[^~]*~~', '', body)
     body = INSTALLMENT.sub('', body)
+    body = re.sub(MONEY + r'\s+(?:de\s+)?(?:desconto|cashback|de cashback|de frete)\b', '', body, flags=re.I)
+    lines = []
+    for line in body.splitlines():
+        if NON_PRICE_LINE.search(line):
+            # A coupon line can contain an explicit final price; keep that part.
+            final = re.search(r'\b(?:por|fica|pre[çc]o final)\s*[:=]?\s*' + MONEY, line, re.I)
+            if final:
+                lines.append(final.group(0))
+            continue
+        lines.append(line)
+    body = '\n'.join(lines)
+    if PRICE_CONDITION.search(body):
+        # A range/starting price is not a confirmed advertised total.
+        if re.search(r'\b(?:a partir de|at[eé])\s*' + MONEY, body, re.I):
+            return None
+        body = PRICE_CONDITION.sub('', body)
     promos = list(PROMO_PRICE.finditer(body))
     values = {cents(*match.groups()) for match in re.finditer(MONEY, body)}
     if promos:
@@ -188,6 +253,10 @@ def extract_price(body):
         if len(promo_values) == 1 and values <= promo_values | old_values:
             price = next(iter(promo_values))
             return price if old_values and price < min(old_values) else None
+        return None
+    # An old/list price on its own must not generate an alert.
+    if re.search(r'\b(?:de|era|pre[çc]o original)\s*[:=]?\s*' + MONEY, body, re.I) and not re.search(
+            r'\b(?:por|[àa] vista|pre[çc]o final)\b', body, re.I):
         return None
     return next(iter(values)) if len(values) == 1 else None
 
@@ -226,7 +295,13 @@ def choose_link(links):
             host = parts.hostname or ''
         except ValueError:
             continue
-        if (parts.scheme != 'https' or not host or parts.username or parts.password
+        try:
+            ipaddress.ip_address(host)
+            continue
+        except ValueError:
+            pass
+        if (parts.scheme != 'https' or not host or '.' not in host or len(href) > 2000
+                or parts.username or parts.password
                 or any(host == domain or host.endswith('.' + domain)
                        for domain in ('t.me', 'telegram.me', 'tosemkit.com.br'))):
             continue
@@ -254,11 +329,15 @@ def parse_date(value):
         return None
 
 
-def collect_posts(channel, cutoff, *, fetcher=fetch, max_pages=6):
+def collect_posts(channel, cutoff, *, fetcher=fetch, max_pages=16):
     posts = {}
     before = None
     warning = None
+    deadline = time.monotonic() + 90
     for page in range(max_pages):
+        if time.monotonic() >= deadline:
+            warning = 'tempo máximo de leitura por canal atingido'
+            break
         url = 'https://t.me/s/' + channel + (f'?before={before}' if before else '')
         try:
             parser = Parser()
@@ -292,7 +371,7 @@ def collect_posts(channel, cutoff, *, fetcher=fetch, max_pages=6):
     return posts, warning
 
 
-def offer(post):
+def candidate(post):
     body = check_product(''.join(post['text']))
     if not body:
         return None
@@ -303,14 +382,21 @@ def offer(post):
     if not link:
         return None
     for pattern, limit, name in TARGETS:
-        if price > limit:
-            continue
         if name.startswith('Braço'):
             match = is_arm(body)
         else:
-            match = all(re.search(rule, body, re.I) for rule in (pattern, r'mach\s*1', r'\bargb\b'))
+            title = product_heading(body)
+            match = (all(re.search(rule, title, re.I) for rule in (pattern, r'mach\s*1', r'\bargb\b'))
+                     and not re.search(r'\b(?:ventoinha|fan|pe[çc]a|adaptador|suporte)\s+(?:para|do|de)\b', title, re.I))
         if match:
             return (name, price, link, post['id'], body)
+    return None
+
+
+def offer(post):
+    item = candidate(post)
+    if item and item[1] <= next(limit for _, limit, name in TARGETS if name == item[0]):
+        return item
     return None
 
 
@@ -318,59 +404,157 @@ def digest(*parts):
     return hashlib.sha256('|'.join(map(str, parts)).encode()).hexdigest()
 
 
+HISTORY_RETENTION = timedelta(days=30)
+MAX_PRODUCTS = 300
+MAX_POINTS = 30
+MAX_SEEN = 10000
+OVERLAP = timedelta(minutes=15)
+SCAN_WINDOW = timedelta(hours=24)
+
+
 def load_state(path, now):
-    if not path.exists():
-        return {}
-    data = json.loads(path.read_text())
-    if isinstance(data, list):  # Preserve the old hash format during migration.
-        return {'legacy:' + key: now.isoformat() for key in data}
-    if not isinstance(data, dict) or any(parse_date(value) is None for value in data.values()):
+    data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+    if isinstance(data, list):
+        if not all(isinstance(key, str) for key in data):
+            raise ValueError('Formato inválido em seen.json')
+        data = {'legacy:' + key: now.isoformat() for key in data}
+    if not isinstance(data, dict):
         raise ValueError('Formato inválido em seen.json')
-    return {key: value for key, value in data.items() if parse_date(value) >= now - RETENTION}
+    if 'version' not in data:
+        data = {'version': 2, 'seen': data, 'channels': {}, 'prices': {}}
+    if data.get('version') != 2 or any(not isinstance(data.get(key), dict)
+                                       for key in ('seen', 'channels', 'prices')):
+        raise ValueError('Formato inválido em seen.json')
+    for key in ('seen', 'channels'):
+        if any(parse_date(value) is None for value in data[key].values()):
+            raise ValueError('Data inválida em seen.json')
+    for record in data['prices'].values():
+        if (not isinstance(record, dict) or not isinstance(record.get('name'), str)
+                or not isinstance(record.get('points'), list)
+                or any(not isinstance(point, list) or len(point) != 2
+                       or parse_date(point[0]) is None
+                       or type(point[1]) is not int or point[1] <= 0
+                       for point in record['points'])):
+            raise ValueError('Histórico de preços inválido')
+    prune_state(data, now)
+    return data
+
+
+def prune_state(state, now):
+    seen = {key: value for key, value in state['seen'].items()
+            if now - RETENTION <= parse_date(value) <= now}
+    state['seen'] = dict(sorted(seen.items(), key=lambda row: parse_date(row[1]))[-MAX_SEEN:])
+    prices = {}
+    for key, record in state['prices'].items():
+        points = sorted((point for point in record['points']
+                         if now - HISTORY_RETENTION <= parse_date(point[0]) <= now),
+                        key=lambda point: parse_date(point[0]))[-MAX_POINTS:]
+        if points:
+            prices[key] = {'name': record['name'], 'points': points}
+    state['prices'] = dict(sorted(prices.items(),
+                                  key=lambda row: parse_date(row[1]['points'][-1][0]))[-MAX_PRODUCTS:])
+
+
+def record_price(state, item, date):
+    name, price, link, _, _ = item
+    key = digest(name, canonical_link(link))
+    record = state['prices'].setdefault(key, {'name': name, 'points': []})
+    points = record['points']
+    if points and date <= parse_date(points[-1][0]):
+        return
+    if points and price == points[-1][1] and date.date() == parse_date(points[-1][0]).date():
+        return
+    points.append([date.isoformat(), price])
+    del points[:-MAX_POINTS]
 
 
 def save_state(path, state):
     temp = path.with_suffix('.tmp')
-    temp.write_text(json.dumps(state, sort_keys=True) + '\n')
+    with temp.open('w', encoding='utf-8') as stream:
+        json.dump(state, stream, sort_keys=True, ensure_ascii=False, separators=(',', ':'))
+        stream.write('\n')
+        stream.flush()
+        os.fsync(stream.fileno())
     temp.replace(path)
 
 
 def run(*, channels=CHANNELS, state_path=Path('seen.json'), now=None,
         since=None, fetcher=fetch, sender=send, log=print):
     now = now or datetime.now(timezone.utc)
-    cutoff = now - timedelta(hours=24)
-    if since and since <= now:
-        cutoff = max(cutoff, since - timedelta(minutes=15))
     state = load_state(state_path, now)
+    seen = state['seen']
     failures = sent = 0
     rows = []
-    for channel in channels:
+    healthy = {}
+    channels = list(dict.fromkeys(channels))
+
+    def scan(channel):
+        last = parse_date(state['channels'].get(channel)) or since
+        cutoff = now - SCAN_WINDOW
+        gap = bool(last and last < cutoff)
+        if last and last <= now:
+            cutoff = max(cutoff, last - OVERLAP)
         posts, warning = collect_posts(channel, cutoff, fetcher=fetcher)
-        log(f'{channel}: {len(posts)} posts' + (f'; AVISO: {warning}' if warning else ''))
-        rows.extend(posts.values())
-        failures += bool(warning)
-    for date, post in sorted(rows, key=lambda row: row[0]):
-        if date > now + timedelta(minutes=5):
+        return channel, posts, warning, gap
+
+    # Independent channels, bounded parallelism and retries; processing/sending remains serial.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for channel, posts, warning, gap in pool.map(scan, channels):
+            log(f'{channel}: {len(posts)} posts' + (f'; AVISO: {warning}' if warning else '')
+                + ('; AVISO: lacuna superior a 24h, recuperação limitada' if gap else ''))
+            healthy[channel] = not warning
+            failures += bool(warning) + bool(gap)
+            rows.extend((date, post, channel) for date, post in posts.values())
+
+    for date, post, channel in sorted(rows, key=lambda row: row[0]):
+        if date > now:
             continue
-        item = offer(post)
+        try:
+            item = candidate(post)
+        except (ValueError, TypeError) as exc:
+            failures += 1
+            healthy[channel] = False
+            log(f'AVISO: anúncio inválido ({type(exc).__name__}) em {post["id"]}')
+            continue
         if item is None:
             continue
+        record_price(state, item, date)
         name, price, link, post_id, body = item
-        product_key = 'product:' + digest(name, price, canonical_link(link))
-        post_key = 'post:' + digest(post_id, name, price)
+        if price > next(limit for _, limit, target in TARGETS if name == target):
+            continue
+        # Preserve compatibility with previously saved deduplication hashes.
+        codes = tuple(sorted(code.casefold() for code in coupon_codes(body)))
+        signature = (','.join(codes) if codes else 'no-coupon',)
+        product_key = 'product:' + digest(name, price, canonical_link(link), *signature)
+        post_key = 'post:' + digest(post_id.lower(), name, price, *signature)
+        old_post_key = 'post:' + digest(post_id, name, price)
+        old_product_key = 'product:' + digest(name, price, canonical_link(link))
         legacy_key = 'legacy:' + hashlib.sha256((name + str(price) + link).encode()).hexdigest()
-        if (post_key in state or legacy_key in state or
-                (product_key in state and parse_date(state[product_key]) > now - timedelta(hours=24))):
+        if (post_key in seen or old_post_key in seen or legacy_key in seen or
+                any(key in seen and parse_date(seen[key]) > now - timedelta(hours=24)
+                    for key in (product_key, old_product_key))):
             continue
         try:
             sender(format_alert(name, price, link, post_id, body))
         except Exception:
             failures += 1
+            healthy[channel] = False
             log(f'AVISO: falha no envio do post {post_id}')
             continue
-        state[product_key] = state[post_key] = now.isoformat()
+        seen[product_key] = seen[post_key] = now.isoformat()
         save_state(state_path, state)
         sent += 1
+
+    for channel, ok in healthy.items():
+        if not ok:
+            continue
+        last = parse_date(state['channels'].get(channel))
+        # Checkpoints at 15-minute granularity avoid commits on every empty round.
+        if not last or last > now or now - last >= OVERLAP:
+            state['channels'][channel] = now.isoformat()
+    prune_state(state, now)
+    if state_path.exists() or channels:
+        save_state(state_path, state)
     return failures, sent
 
 
@@ -381,6 +565,9 @@ def main():
         print(message)
         lines.append('- ' + message)
     try:
+        if not all(os.environ.get(key) for key in ('TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID')):
+            log('ERRO: credenciais Telegram ausentes')
+            return 1
         failures, sent = run(since=parse_date(os.environ.get('RADAR_SCAN_SINCE')), log=log)
         log(f'Alertas enviados: {sent}; falhas de leitura/envio: {failures}')
     finally:

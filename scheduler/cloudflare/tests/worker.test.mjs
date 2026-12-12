@@ -1,0 +1,47 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {dispatch} from "../src/worker.mjs";
+
+const env = {GITHUB_RADAR_TOKEN:"fake", SEND_LIVE:"true"};
+const now = Date.parse("2026-12-12T12:00:00Z");
+const recent = {display_title:"Radar PC - produção", status:"completed", conclusion:"success", run_started_at:"2026-12-12T11:55:00Z"};
+
+function mock(runs, postStatus=204) {
+  const calls=[];
+  const fetcher = async (url, opts) => {
+    calls.push({url,opts});
+    if (opts.method === "POST") return {ok:postStatus===204,status:postStatus};
+    return {ok:true,json:async()=>({workflow_runs:runs})};
+  };
+  return {fetcher,calls};
+}
+test("dispara em caso de atraso/ausência",async()=>{
+  const {fetcher,calls}=mock([{...recent,run_started_at:"2026-12-12T11:00:00Z"}]);
+  assert.equal(await dispatch(env,fetcher,now),"dispatched");
+  assert.equal(calls.length,2);
+  assert.deepEqual(JSON.parse(calls[1].opts.body),{ref:"main",inputs:{send_live:true}});
+  assert.equal(calls[1].opts.redirect,"error");
+});
+test("não duplica execução recente ou em andamento",async()=>{
+  for(const run of [recent,{...recent,status:"queued"},{...recent,status:"in_progress"}]){
+    const {fetcher,calls}=mock([run]);
+    assert.notEqual(await dispatch(env,fetcher,now),"dispatched");
+    assert.equal(calls.length,1);
+  }
+});
+test("execução falha ou teste offline não impede produção",async()=>{
+  const {fetcher}=mock([{...recent,conclusion:"failure"},{...recent,display_title:"Radar PC - teste offline"}]);
+  assert.equal(await dispatch(env,fetcher,now),"dispatched");
+});
+test("modo padrão não envia alertas reais",async()=>{
+  const {fetcher,calls}=mock([]);
+  assert.equal(await dispatch({GITHUB_RADAR_TOKEN:"fake"},fetcher,now),"dispatched");
+  assert.equal(JSON.parse(calls[1].opts.body).inputs.send_live,false);
+});
+test("falhas HTTP não vazam token nem repetem POST",async()=>{
+  const {fetcher,calls}=mock([],403);
+  await assert.rejects(dispatch(env,fetcher,now),/HTTP 403/);
+  assert.equal(calls.length,2);
+  await assert.rejects(dispatch({},fetcher,now),/Falta o segredo/);
+  await assert.rejects(dispatch(env,async()=>({ok:false,status:429}),now),/HTTP 429/);
+});

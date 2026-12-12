@@ -5,6 +5,8 @@ permissions:
   contents: read
 jobs:
   teste:
+    if: github.ref_name == 'main'
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - name: Enviar mensagem de teste
