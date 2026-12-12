@@ -11,14 +11,16 @@ lojas nem confirma estoque. Não requer bibliotecas Python, APIs pagas ou banco 
 ## Agendamento e confiabilidade
 
 - **Actions → Radar PC** solicita uma rodada a cada 5 minutos em `main`. O
-  GitHub pode atrasar ou descartar cron; o intervalo não é garantido.
+  GitHub pode atrasar ou descartar cron; o intervalo não é garantido. Mudanças
+  publicadas em main no código do radar, workflow ou armazenamento também
+  iniciam uma rodada real de validação.
 - O Worker em `scheduler/cloudflare` é um segundo relógio independente:
   verifica a cada 5 minutos, em minuto diferente do GitHub, e dispara somente
   se não houver rodada pendente/ativa ou sucesso recente (8 minutos).
   O GitHub continua sendo o executor. GitHub/Cloudflare indisponíveis podem
   causar atraso; o watchdog não garante entrega em tempo real.
 - Canais são lidos em paralelo (até 3), com timeout, três tentativas nas
-  falhas transitórias e paginação limitada (16 páginas e 90 segundos por canal,
+  falhas transitórias e paginação limitada (64 páginas e 150 segundos por canal,
   mais a última requisição). Um canal com falha não trava os demais.
 - Cada canal tem seu próprio checkpoint, atualizado no máximo a cada 15
   minutos após leitura e envio bem-sucedidos, com sobreposição de 15 minutos.

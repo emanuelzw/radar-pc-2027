@@ -114,6 +114,17 @@ class Improvements(unittest.TestCase):
                                        sender=failed, log=lambda _:None), (1, 0))
             self.assertEqual(json.loads(path.read_text())['channels'], {})
 
+    def test_busy_channel_can_cover_more_than_sixteen_pages(self):
+        calls = []
+        def fetch(url):
+            calls.append(url)
+            page = len(calls)
+            return post_html(1000-page, page * 65, 'Publicação com texto')
+        posts, warning = radar.collect_posts(CHANNEL, NOW-timedelta(hours=24), fetcher=fetch)
+        self.assertIsNone(warning)
+        self.assertEqual(len(calls), 23)
+        self.assertEqual(len(posts), 22)
+
     def test_checkpoint_uses_overlap_and_reports_unrecoverable_gap(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / 'seen.json'

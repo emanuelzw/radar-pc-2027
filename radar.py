@@ -329,11 +329,11 @@ def parse_date(value):
         return None
 
 
-def collect_posts(channel, cutoff, *, fetcher=fetch, max_pages=16):
+def collect_posts(channel, cutoff, *, fetcher=fetch, max_pages=64):
     posts = {}
     before = None
     warning = None
-    deadline = time.monotonic() + 90
+    deadline = time.monotonic() + 150
     for page in range(max_pages):
         if time.monotonic() >= deadline:
             warning = 'tempo máximo de leitura por canal atingido'
