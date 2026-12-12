@@ -74,3 +74,30 @@ class Mach1Tests(unittest.TestCase):
                 self.assertIsNotNone(item)
                 self.assertEqual(item[1], price*100)
                 self.assertEqual(radar.offer(parser.posts[0]) is not None, expected_alert)
+
+    def test_alerts_only_at_or_above_boreal_b50_thermal_class(self):
+        cases = (
+            ('MACH1 Boreal B50 ARGB', True),
+            ('MACH1 Boreal Digital ARGB B40-DIG-ARGB V2', False),
+            ('MACH1 Boreal Digital B40S', False),
+            ('MACH1 Boreal ARGB', False),
+            ('MACH1 Echo Digital', True),
+            ('MACH1 Iced', True),
+            ('MACH1 Frosty B60V2', True),
+            ('MACH1 Wind A60 ARGB', True),
+            ('MACH1 Typhoon ARGB', True),
+            ('MACH1 Vortex Pro ARGB', True),
+            ('MACH1 Astro Digital', True),
+            ('MACH1 Artic Digital B60', True),
+            ('MACH1 Artic Digital ARGB', True),
+            ('MACH1 Artic A40 ARGB', False),
+            ('MACH1 Storm Digital', False),
+            ('Air Cooler MACH1 Novo modelo', False),
+            ('Braço articulado para monitor F80N', True),
+        )
+        for heading, expected in cases:
+            with self.subTest(heading=heading):
+                parser = radar.Parser()
+                parser.feed(post_html(12, 10, heading + ' R$ 95'))
+                self.assertIsNotNone(radar.candidate(parser.posts[0]))
+                self.assertEqual(radar.offer(parser.posts[0]) is not None, expected)
