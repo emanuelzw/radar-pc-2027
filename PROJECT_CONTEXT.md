@@ -26,9 +26,9 @@ e os logs do GitHub Actions são as fontes de verdade para o status atual.
 - `.github/workflows/radar.yml`: cron e execução de produção serializada.
 - `scripts/state-store.sh`: estado em branch `radar-state`, gravação sem
   force push, artefato de recuperação em falha de publicação.
-- `scheduler/cloudflare`: Worker preparado para watchdog gratuito; a
-  publicação externa exige configuração autorizada; não presumir que está
-  ativo apenas por estar no repositório.
+- `scheduler/cloudflare`: Worker gratuito publicado no painel Cloudflare em
+  13/12/2026, com cron a cada cinco minutos, logs ativados e envio real.
+  Confirme dispatch e cadência nos logs: configuração não comprova execução.
 - `scripts/diagnose_mach1.py`: diagnóstico de detecção sem filtro de preço.
 - `scripts/price_report.py`: amostra até 30 dias, média/min/max e frequência
   por modelo/família, deduplicação e sem envio real.

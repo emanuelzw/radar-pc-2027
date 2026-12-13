@@ -5,7 +5,13 @@ workers_dev = false
 preview_urls = false
 
 [vars]
-SEND_LIVE = "false"
+SEND_LIVE = "true"
 
 [triggers]
 crons = ["4-59/5 * * * *"]
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+invocation_logs = true
+persist = true

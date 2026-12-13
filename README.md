@@ -31,10 +31,14 @@ lojas nem confirma estoque. Não requer bibliotecas Python, APIs pagas ou banco 
   conclusão, cobertura por canal e quantidade de alertas/falhas.
 - Para pausar, desabilite o workflow **Radar PC** e o cron do Worker se publicado.
 
-### Ativar o relógio externo (opcional; plano gratuito)
+### Relógio externo (plano gratuito)
 
-O código não publica automaticamente nenhum Worker, nem cria token ou serviço
-pago. Após integrar o PR:
+O Worker `radar-pc-agendador` foi publicado pelo painel Cloudflare e teve o
+cron de cinco minutos, observabilidade e modo de produção configurados em
+13/12/2026. A confirmação das rodadas reais deve ser feita pelos logs do
+Worker e pelos eventos `workflow_dispatch` do Radar no GitHub. Não há
+publicação automática via GitHub e nenhuma credencial está no repositório.
+Para reproduzir a implantação:
 
 1. Crie um token GitHub de escopo restrito ao repositório `radar-pc-2027`,
    com permissão **Actions: Read and write**, sem acesso aos demais repositórios.
@@ -42,10 +46,9 @@ pago. Após integrar o PR:
    `scheduler/cloudflare` (Wrangler). Configure o segredo
    `GITHUB_RADAR_TOKEN` por `wrangler secret put GITHUB_RADAR_TOKEN`;
    nunca coloque o token em arquivos ou logs.
-3. Publique com `wrangler deploy`. Por padrão `SEND_LIVE = "false"`, o
-   relógio dispara apenas testes offline, sem mensagens reais.
-   Verifique o resultado na aba Actions. Para produção, altere `SEND_LIVE`
-   para `"true"` e publique novamente. O Worker não expõe endpoint HTTP.
+3. Para testar sem mensagens reais, configure `SEND_LIVE = "false"` antes
+   de publicar com `wrangler deploy`. A configuração versionada de produção
+   usa `SEND_LIVE = "true"`. Verifique o resultado na aba Actions. O Worker não expõe endpoint HTTP.
 4. Confira o gatilho Cron e os logs. O GitHub precisa aceitar o dispatch da
    branch main. Token expirado ou permissão insuficiente aparecem como falha.
    Não é necessário ativar plano pago; o uso previsto deve ser conferido
