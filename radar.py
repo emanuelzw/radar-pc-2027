@@ -390,8 +390,28 @@ def canonical_link(link):
              if not key.lower().startswith('utm_') and key.lower() not in safe_affiliate_keys]
     amazon = re.search(r'/(?:dp|gp/product)/([A-Z0-9]{10})(?:/|$)', parts.path, re.I)
     if host in {'amazon.com.br', 'amazon.com'} and amazon:
-        return host + '/dp/' + amazon.group(1).upper()
+        # Explicit seller/offer parameters distinguish legitimate offers of the
+        # same ASIN. Ordinary affiliate and navigation parameters do not.
+        selectors = {'smid', 'seller', 'sellerid', 'merchant', 'm', 'offerlistingid'}
+        identity_query = sorted((key.lower(), value) for key, value in query
+                                if key.lower() in selectors)
+        suffix = '?' + urllib.parse.urlencode(identity_query) if identity_query else ''
+        return host + '/dp/' + amazon.group(1).upper() + suffix
     return urllib.parse.urlunsplit(('', host, parts.path.rstrip('/'), urllib.parse.urlencode(sorted(query)), ''))
+
+
+
+def stable_product_identity(link):
+    """Strong store product identifiers; never infer identity from short URLs."""
+    canonical = canonical_link(link)
+    if re.match(r'^amazon\.com(?:\.br)?/dp/[A-Z0-9]{10}(?:\?|$)', canonical):
+        return canonical
+    parts = urllib.parse.urlsplit(canonical)
+    if parts.hostname == 'kabum.com.br':
+        match = re.match(r'^/produto/(\d+)(?:/|$)', parts.path)
+        if match:
+            return urllib.parse.urlunsplit(('', parts.netloc, '/produto/' + match.group(1), parts.query, ''))
+    return None
 
 
 def choose_link(links):
@@ -584,7 +604,7 @@ def run(*, channels=CHANNELS, state_path=Path('seen.json'), now=None,
     now = now or datetime.now(timezone.utc)
     state = load_state(state_path, now)
     seen = state['seen']
-    failures = sent = 0
+    failures = sent = duplicates = 0
     rows = []
     healthy = {}
     channels = list(dict.fromkeys(channels))
@@ -628,12 +648,15 @@ def run(*, channels=CHANNELS, state_path=Path('seen.json'), now=None,
         signature = (','.join(codes) if codes else 'no-coupon',)
         product_key = 'product:' + digest(name, price, canonical_link(link), *signature)
         post_key = 'post:' + digest(post_id.lower(), name, price, *signature)
+        identity = stable_product_identity(link)
+        sku_key = 'sku:' + digest(identity, price, *signature) if identity else None
         old_post_key = 'post:' + digest(post_id, name, price)
         old_product_key = 'product:' + digest(name, price, canonical_link(link))
         legacy_key = 'legacy:' + hashlib.sha256((name + str(price) + link).encode()).hexdigest()
         if (post_key in seen or old_post_key in seen or legacy_key in seen or
                 any(key in seen and parse_date(seen[key]) > now - timedelta(hours=24)
-                    for key in (product_key, old_product_key))):
+                    for key in (product_key, old_product_key, sku_key))):
+            duplicates += 1
             continue
         try:
             sender(format_alert(name, price, link, post_id, body))
@@ -643,6 +666,8 @@ def run(*, channels=CHANNELS, state_path=Path('seen.json'), now=None,
             log(f'AVISO: falha no envio do post {post_id}')
             continue
         seen[product_key] = seen[post_key] = now.isoformat()
+        if sku_key:
+            seen[sku_key] = now.isoformat()
         save_state(state_path, state)
         sent += 1
 
@@ -656,6 +681,7 @@ def run(*, channels=CHANNELS, state_path=Path('seen.json'), now=None,
     prune_state(state, now)
     if state_path.exists() or channels:
         save_state(state_path, state)
+    log(f'Duplicatas bloqueadas nesta rodada: {duplicates}')
     return failures, sent
 
 

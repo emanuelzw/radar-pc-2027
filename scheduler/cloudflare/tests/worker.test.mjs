@@ -4,7 +4,7 @@ import {dispatch} from "../src/worker.mjs";
 
 const env = {GITHUB_RADAR_TOKEN:"fake", SEND_LIVE:"true"};
 const now = Date.parse("2026-12-12T12:00:00Z");
-const recent = {display_title:"Radar PC - produção", status:"completed", conclusion:"success", run_started_at:"2026-12-12T11:55:00Z"};
+const recent = {display_title:"Radar PC - produção", status:"completed", conclusion:"success", run_started_at:"2026-12-12T11:58:00Z"};
 
 function mock(runs, postStatus=204) {
   const calls=[];
@@ -44,4 +44,10 @@ test("falhas HTTP não vazam token nem repetem POST",async()=>{
   assert.equal(calls.length,2);
   await assert.rejects(dispatch({},fetcher,now),/Falta o segredo/);
   await assert.rejects(dispatch(env,async()=>({ok:false,status:429}),now),/HTTP 429/);
+});
+
+test("contingência não perde o próximo tick de cinco minutos",async()=>{
+  const {fetcher,calls}=mock([{...recent,run_started_at:"2026-12-12T11:55:15Z"}]);
+  assert.equal(await dispatch(env,fetcher,now),"dispatched");
+  assert.equal(calls.length,2);
 });

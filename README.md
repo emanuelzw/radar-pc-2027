@@ -16,7 +16,7 @@ lojas nem confirma estoque. Não requer bibliotecas Python, APIs pagas ou banco 
   iniciam uma rodada real de validação.
 - O Worker em `scheduler/cloudflare` é um segundo relógio independente:
   verifica a cada 5 minutos, em minuto diferente do GitHub, e dispara somente
-  se não houver rodada pendente/ativa ou sucesso recente (8 minutos).
+  se não houver rodada pendente/ativa ou sucesso recente (4 minutos).
   O GitHub continua sendo o executor. GitHub/Cloudflare indisponíveis podem
   causar atraso; o watchdog não garante entrega em tempo real.
 - Canais são lidos em paralelo (até 3), com timeout, três tentativas nas
@@ -66,7 +66,7 @@ pago. Após integrar o PR:
 - Detecta códigos anunciados (inclusive novos códigos para uma oferta),
   instruções de ativação e alguns sinais de expiração. Cupom, preço e estoque
   **não são validados** na loja. Link de produto é preferido; links ambíguos
-  são rejeitados. Links encurtados distintos podem representar o mesmo item.
+  são rejeitados. Links encurtados distintos podem representar o mesmo item. IDs diretos Amazon/KaBuM também evitam duplicatas quando o título ou slug varia, preservando seletores explícitos de vendedor/oferta. O resumo informa quantas duplicatas foram bloqueadas; hashes antigos não permitem recuperar vendedores anteriores.
 
 ## Armazenamento sem banco pago
 

@@ -1,5 +1,6 @@
 const WORKFLOW = "https://api.github.com/repos/emanuelzw/radar-pc-2027/actions/workflows/radar.yml";
-const STALE_MS = 8 * 60 * 1000;
+// A margem abaixo de cinco minutos evita perder o próximo tick por alguns segundos de atraso.
+const STALE_MS = 4 * 60 * 1000;
 
 function headers(env) {
   if (!env.GITHUB_RADAR_TOKEN) throw new Error("Falta o segredo GITHUB_RADAR_TOKEN");
