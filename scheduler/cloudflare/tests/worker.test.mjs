@@ -46,8 +46,25 @@ test("falhas HTTP não vazam token nem repetem POST",async()=>{
   await assert.rejects(dispatch(env,async()=>({ok:false,status:429}),now),/HTTP 429/);
 });
 
-test("contingência não perde o próximo tick de cinco minutos",async()=>{
-  const {fetcher,calls}=mock([{...recent,run_started_at:"2026-12-12T11:55:15Z"}]);
+test("contingência não perde o próximo tick de dez minutos",async()=>{
+  const {fetcher,calls}=mock([{...recent,run_started_at:"2026-12-12T11:50:15Z"}]);
   assert.equal(await dispatch(env,fetcher,now),"dispatched");
   assert.equal(calls.length,2);
+});
+
+test("sucesso há cinco minutos evita uma rodada redundante", async () => {
+  const {fetcher,calls}=mock([{...recent,run_started_at:"2026-12-12T11:55:00Z"}]);
+  assert.equal(await dispatch(env,fetcher,now),"recent");
+  assert.equal(calls.length,1);
+});
+test("erro de transporte sanitizado indica etapa sem vazar credenciais", async () => {
+  await assert.rejects(dispatch(env,async()=>{throw new Error("fake secret")},now),
+    error => error.message.includes("GET runs") && !error.message.includes("fake"));
+  let calls=0;
+  await assert.rejects(dispatch(env,async()=>{
+    calls++;
+    if(calls===1) return {ok:true,json:async()=>({workflow_runs:[]})};
+    throw new Error("fake secret");
+  },now),error=>error.message.includes("POST dispatches") && !error.message.includes("fake"));
+  assert.equal(calls,2);
 });

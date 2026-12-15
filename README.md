@@ -10,13 +10,13 @@ lojas nem confirma estoque. Não requer bibliotecas Python, APIs pagas ou banco 
 
 ## Agendamento e confiabilidade
 
-- **Actions → Radar PC** solicita uma rodada a cada 5 minutos em `main`. O
+- **Actions → Radar PC** solicita uma rodada a cada 10 minutos (minutos 02, 12, 22, 32, 42 e 52 UTC) em `main`. O
   GitHub pode atrasar ou descartar cron; o intervalo não é garantido. Mudanças
   publicadas em main no código do radar, workflow ou armazenamento também
   iniciam uma rodada real de validação.
 - O Worker em `scheduler/cloudflare` é um segundo relógio independente:
-  verifica a cada 5 minutos, em minuto diferente do GitHub, e dispara somente
-  se não houver rodada pendente/ativa ou sucesso recente (4 minutos).
+  verifica a cada 10 minutos (minutos 04, 14, 24, 34, 44 e 54 UTC), e dispara somente
+  se não houver rodada pendente/ativa ou sucesso recente (9 minutos).
   O GitHub continua sendo o executor. GitHub/Cloudflare indisponíveis podem
   causar atraso; o watchdog não garante entrega em tempo real.
 - Canais são lidos em paralelo (até 3), com timeout, três tentativas nas
@@ -35,7 +35,7 @@ lojas nem confirma estoque. Não requer bibliotecas Python, APIs pagas ou banco 
 
 O Worker `radar-pc-agendador` foi publicado pelo painel Cloudflare e teve o
 cron de cinco minutos, observabilidade e modo de produção configurados em
-13/12/2026. A confirmação das rodadas reais deve ser feita pelos logs do
+13/12/2026; em 15/12/2026 o cron foi substituído por `4-59/10 * * * *`. A confirmação das rodadas reais deve ser feita pelos logs do
 Worker e pelos eventos `workflow_dispatch` do Radar no GitHub. Não há
 publicação automática via GitHub e nenhuma credencial está no repositório.
 Para reproduzir a implantação:
@@ -50,7 +50,7 @@ Para reproduzir a implantação:
    de publicar com `wrangler deploy`. A configuração versionada de produção
    usa `SEND_LIVE = "true"`. Verifique o resultado na aba Actions. O Worker não expõe endpoint HTTP.
 4. Confira o gatilho Cron e os logs. O GitHub precisa aceitar o dispatch da
-   branch main. Token expirado ou permissão insuficiente aparecem como falha.
+   branch main. O Worker registra a etapa (`GET runs` ou `POST dispatches`) e o status HTTP, sem registrar cabeçalhos ou corpo. HTTP 401 sugere credencial inválida/expirada; 403/404 podem indicar acesso insuficiente. Um POST ambíguo não é repetido automaticamente.
    Não é necessário ativar plano pago; o uso previsto deve ser conferido
    nas cotas gratuitas das contas.
 
@@ -142,3 +142,10 @@ de alerta continuam R$ 150 (air coolers) e R$ 100 (braços).
   continuam identificáveis para o histórico de preços.
 - O teto R$ 150 e a regra dos braços articulados não mudaram. TDP é uma
   especificação anunciada, não garantia de temperatura real.
+
+### Diagnóstico de 15/12/2026
+
+- A Cloudflare estava invocando o cron anterior de cinco minutos, mas os eventos exibiam `Error` e uma mensagem genérica, sem status HTTP. O código publicado era idêntico ao `worker.mjs` anterior.
+- O token fine-grained existente estava sem repositórios selecionados e sem permissão Actions. Restrinja a autorização ao Radar PC e conceda Actions read/write (Metadata read-only é obrigatório). A validade indicada no GitHub era 11/01/2027; revise a expiração antes desse dia, sem revelar a credencial.
+- A janela de sucesso recente passa para nove minutos. O job real já possui `concurrency: radar-pc-live` com `cancel-in-progress: false`, e o armazenamento continua na branch `radar-state`; nenhuma alteração de filtros, canais ou histórico.
+- Critério de validação: conferir o evento cron/log do Worker, `GitHub aceitou disparo` com resposta HTTP bem-sucedida e uma execução `workflow_dispatch` correspondente na aba Actions. Um log `busy`/`recent` é uma supressão esperada, não prova de dispatch. As cotas gratuitas e a disponibilidade das plataformas impedem garantir intervalo exato.
