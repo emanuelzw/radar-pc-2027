@@ -68,3 +68,26 @@ test("erro de transporte sanitizado indica etapa sem vazar credenciais", async (
   },now),error=>error.message.includes("POST dispatches") && !error.message.includes("fake"));
   assert.equal(calls,2);
 });
+
+test("segredo é normalizado sem registrar conteúdo", async () => {
+  const {fetcher,calls}=mock([]);
+  assert.equal(await dispatch({...env,GITHUB_RADAR_TOKEN:"  fake\n"},fetcher,now),"dispatched");
+  assert.equal(calls[0].opts.headers.Authorization,"Bearer fake");
+  await assert.rejects(dispatch({...env,GITHUB_RADAR_TOKEN:"bad token"},fetcher,now),/Formato inválido/);
+});
+test("classifica falha de invocação sem imprimir a mensagem de origem", async () => {
+  await assert.rejects(dispatch(env,async()=>{throw new TypeError("Illegal invocation: fake")},now),
+    e=>e.message.includes("invocação inválida") && !e.message.includes("fake"));
+});
+
+test("fetch padrão preserva o receptor do runtime", async () => {
+  const original=globalThis.fetch;
+  try {
+    const {fetcher}=mock([]);
+    globalThis.fetch=function(url,options) {
+      assert.equal(this,globalThis);
+      return fetcher(url,options);
+    };
+    assert.equal(await dispatch(env,undefined,now),"dispatched");
+  } finally { globalThis.fetch=original; }
+});
