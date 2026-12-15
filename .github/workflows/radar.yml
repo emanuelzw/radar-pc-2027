@@ -11,7 +11,7 @@ on:
     branches: [main]
     paths: ['.github/workflows/radar.yml', 'radar.py', 'scripts/state-store.sh']
   schedule:
-    - cron: '2-59/5 * * * *'
+    - cron: '2-59/10 * * * *'
 permissions:
   contents: read
 jobs:
