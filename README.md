@@ -150,6 +150,12 @@ de alerta continuam R$ 150 (air coolers) e R$ 100 (braços).
 - A janela de sucesso recente passa para nove minutos. O job real já possui `concurrency: radar-pc-live` com `cancel-in-progress: false`, e o armazenamento continua na branch `radar-state`; nenhuma alteração de filtros, canais ou histórico.
 - Critério de validação: conferir o evento cron/log do Worker, `GitHub aceitou disparo` com resposta HTTP bem-sucedida e uma execução `workflow_dispatch` correspondente na aba Actions. Um log `busy`/`recent` é uma supressão esperada, não prova de dispatch. As cotas gratuitas e a disponibilidade das plataformas impedem garantir intervalo exato.
 
-- Às 15h24 (Manaus), o novo cron foi observado em produção, mas o GET falhou antes de receber HTTP. A segunda revisão preserva o receptor nativo de `fetch`, normaliza o segredo sem expô-lo e categoriza falhas de transporte por mensagens fixas. O teste offline #18 passou (Python, Worker e armazenamento; job de produção ignorado). A validação ponta a ponta depende do próximo evento real.
+- Às 15h24 (Manaus), o novo cron foi observado em produção, mas o GET falhou antes de receber HTTP. A segunda revisão preserva o receptor nativo de `fetch`, normaliza o segredo sem expô-lo e categoriza falhas de transporte por mensagens fixas. O teste offline #18 passou (Python, Worker e armazenamento; job de produção ignorado). A validação da primeira revisão não passou; veja os resultados posteriores abaixo.
 
 - Às 15h34 (Manaus), a classificação isolou um redirecionamento no GET. O Worker usa agora o ID numérico do workflow retornado pela API do GitHub e só aceita um redirect para o mesmo workflow e repositório em `https://api.github.com`. Não reenvia um POST ambíguo nem envia autorização a outro destino.
+
+### Validação em produção
+
+- **15/12/2026, 15h44min32s (Manaus):** o cron `4-59/10 * * * *` acionou o Worker de produção (versão `c4fd9131`). O log registrou `GitHub aceitou disparo 204 envio real: true`.
+- No mesmo segundo, o GitHub registrou [Radar PC — produção #19](https://github.com/emanuelzw/radar-pc-2027/actions/runs/49630908225) como `workflow_dispatch` na branch `main` (commit `965d290`). Status final: **Success**. Os seis canais foram consultados, sem falha de leitura/envio; 0 alertas; carregamento e salvamento do estado concluídos.
+- [Teste offline #18](https://github.com/emanuelzw/radar-pc-2027/actions/runs/49624951755): Python, Worker e armazenamento aprovados; job real ignorado. A revisão final do Worker passou 14 testes unitários locais, incluindo bloqueio de redirecionamento para outro repositório/host e proteção contra POST ambíguo.
