@@ -151,3 +151,5 @@ de alerta continuam R$ 150 (air coolers) e R$ 100 (braços).
 - Critério de validação: conferir o evento cron/log do Worker, `GitHub aceitou disparo` com resposta HTTP bem-sucedida e uma execução `workflow_dispatch` correspondente na aba Actions. Um log `busy`/`recent` é uma supressão esperada, não prova de dispatch. As cotas gratuitas e a disponibilidade das plataformas impedem garantir intervalo exato.
 
 - Às 15h24 (Manaus), o novo cron foi observado em produção, mas o GET falhou antes de receber HTTP. A segunda revisão preserva o receptor nativo de `fetch`, normaliza o segredo sem expô-lo e categoriza falhas de transporte por mensagens fixas. O teste offline #18 passou (Python, Worker e armazenamento; job de produção ignorado). A validação ponta a ponta depende do próximo evento real.
+
+- Às 15h34 (Manaus), a classificação isolou um redirecionamento no GET. O Worker usa agora o ID numérico do workflow retornado pela API do GitHub e só aceita um redirect para o mesmo workflow e repositório em `https://api.github.com`. Não reenvia um POST ambíguo nem envia autorização a outro destino.

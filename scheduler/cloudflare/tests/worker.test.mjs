@@ -20,7 +20,8 @@ test("dispara em caso de atraso/ausência",async()=>{
   assert.equal(await dispatch(env,fetcher,now),"dispatched");
   assert.equal(calls.length,2);
   assert.deepEqual(JSON.parse(calls[1].opts.body),{ref:"main",inputs:{send_live:true}});
-  assert.equal(calls[1].opts.redirect,"error");
+  assert.equal(calls[1].opts.redirect,"manual");
+  assert.match(calls[1].url,/workflows\/446319937\/dispatches$/);
 });
 test("não duplica execução recente ou em andamento",async()=>{
   for(const run of [recent,{...recent,status:"queued"},{...recent,status:"in_progress"}]){
@@ -90,4 +91,44 @@ test("fetch padrão preserva o receptor do runtime", async () => {
     };
     assert.equal(await dispatch(env,undefined,now),"dispatched");
   } finally { globalThis.fetch=original; }
+});
+
+test("GET segue uma vez apenas o endereço canônico do mesmo workflow", async () => {
+  const calls=[];
+  const fetcher=async (url,opts)=>{
+    calls.push({url,opts});
+    if(calls.length===1) return {ok:false,status:301,headers:new Headers({
+      Location:"https://api.github.com/repositories/1489243957/actions/workflows/446319937/runs"
+    })};
+    if(calls.length===2) return {ok:true,json:async()=>({workflow_runs:[]})};
+    return {ok:true,status:204};
+  };
+  assert.equal(await dispatch(env,fetcher,now),"dispatched");
+  assert.match(calls[1].url,/1489243957.*446319937\/runs\?branch=main&per_page=20$/);
+  assert.equal(calls.length,3);
+});
+test("não envia token a outro host, repositório ou workflow", async () => {
+  for(const location of [
+    "https://example.invalid/repos/emanuelzw/radar-pc-2027/actions/workflows/446319937/runs",
+    "https://api.github.com/repositories/42/actions/workflows/446319937/runs",
+    "https://api.github.com/repositories/1489243957/actions/workflows/42/runs",
+  ]){
+    let calls=0;
+    await assert.rejects(dispatch(env,async()=>{
+      calls++;
+      return {ok:false,status:301,headers:new Headers({Location:location})};
+    },now),/destino não autorizado/);
+    assert.equal(calls,1);
+  }
+});
+test("POST não segue redirect que pode mudar o método", async () => {
+  let calls=0;
+  await assert.rejects(dispatch(env,async()=>{
+    calls++;
+    if(calls===1) return {ok:true,json:async()=>({workflow_runs:[]})};
+    return {ok:false,status:302,headers:new Headers({
+      Location:"https://api.github.com/repositories/1489243957/actions/workflows/446319937/dispatches"
+    })};
+  },now),/redirecionamento POST recusado/);
+  assert.equal(calls,2);
 });

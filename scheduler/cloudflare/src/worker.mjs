@@ -1,13 +1,18 @@
-const WORKFLOW = "https://api.github.com/repos/emanuelzw/radar-pc-2027/actions/workflows/radar.yml";
+const API_ORIGIN = "https://api.github.com";
+const WORKFLOW_ID = "446319937";
+const WORKFLOW = API_ORIGIN + "/repos/emanuelzw/radar-pc-2027/actions/workflows/" + WORKFLOW_ID;
+const ALLOWED_WORKFLOW_PATHS = [
+  new URL(WORKFLOW).pathname,
+  "/repositories/1489243957/actions/workflows/" + WORKFLOW_ID,
+];
 // A margem de um minuto evita perder o próximo tick de dez minutos por atraso.
 const STALE_MS = 9 * 60 * 1000;
 
 // Apenas mensagens criadas aqui podem ser exibidas em logs; nunca o erro bruto de fetch.
 class SchedulerError extends Error {}
-async function githubRequest(fetcher, url, options, stage) {
-  let response;
+async function requestOnce(fetcher, url, options, stage) {
   try {
-    response = await fetcher(url, options);
+    return await fetcher(url, options);
   } catch (error) {
     // Classificação por categorias fixas; nunca registrar a mensagem original.
     const message = typeof error?.message === "string" ? error.message : "";
@@ -17,6 +22,34 @@ async function githubRequest(fetcher, url, options, stage) {
       error?.name === "TimeoutError" || error?.name === "AbortError" || /timeout|timed out/i.test(message) ? "timeout" :
       /dns|resolve/i.test(message) ? "DNS" : /tls|ssl|certificate/i.test(message) ? "TLS" : "rede/erro de transporte";
     throw new SchedulerError("GitHub: " + reason + " em " + stage);
+  }
+}
+
+async function githubRequest(fetcher, url, options, stage) {
+  let response = await requestOnce(fetcher, url, options, stage);
+  const write = options.method === "POST";
+  if ([301, 302, 303, 307, 308].includes(response.status)) {
+    // Nunca seguir um redirecionamento autenticado para outro destino. Para POST,
+    // apenas 307/308 indicam que o servidor redirecionou sem mudar o método.
+    if (write && ![307, 308].includes(response.status)) {
+      throw new SchedulerError("GitHub: redirecionamento POST recusado (HTTP " + response.status + ")");
+    }
+    const location = response.headers?.get("Location");
+    if (!location) throw new SchedulerError("GitHub: redirecionamento sem destino em " + stage);
+    const original = new URL(url);
+    let target;
+    try { target = new URL(location, original); } catch {
+      throw new SchedulerError("GitHub: destino inválido em " + stage);
+    }
+    const suffix = write ? "/dispatches" : "/runs";
+    if (target.origin !== API_ORIGIN || target.username || target.password || target.hash ||
+        !ALLOWED_WORKFLOW_PATHS.some(path => target.pathname === path + suffix) ||
+        (target.search && target.search !== original.search)) {
+      throw new SchedulerError("GitHub: destino não autorizado em " + stage);
+    }
+    target.search = original.search;
+    if (target.href === original.href) throw new SchedulerError("GitHub: ciclo de redirecionamento em " + stage);
+    response = await requestOnce(fetcher, target.href, options, stage);
   }
   if (!response.ok) {
     const status = Number.isInteger(response.status) ? response.status : "desconhecido";
@@ -45,7 +78,7 @@ export async function dispatch(env, fetcher = (url, options) => globalThis.fetch
   const requestHeaders = headers(env);
   const title = live ? "Radar PC - produção" : "Radar PC - teste offline";
   const listing = await githubRequest(fetcher, WORKFLOW + "/runs?branch=main&per_page=20", {
-    headers: requestHeaders, redirect: "error", signal: AbortSignal.timeout(10000),
+    headers: requestHeaders, redirect: "manual", signal: AbortSignal.timeout(10000),
   }, "GET runs");
   let data;
   try { data = await listing.json(); } catch {
@@ -66,7 +99,7 @@ export async function dispatch(env, fetcher = (url, options) => globalThis.fetch
   }
   const response = await githubRequest(fetcher, WORKFLOW + "/dispatches", {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     headers: requestHeaders,
     signal: AbortSignal.timeout(10000),
     body: JSON.stringify({ref: "main", inputs: {send_live: live}}),
